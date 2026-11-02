@@ -1,0 +1,34 @@
+# .NET build outputs
+**/bin/
+**/obj/
+artifacts/
+
+# IDE and user-specific files
+.vs/
+.idea/
+*.user
+*.suo
+*.sln.docstates
+
+# Local configuration and secrets
+appsettings.json
+appsettings.*.json
+!appsettings.Example.json
+.env
+.env.*
+!.env.example
+secrets.json
+*.pfx
+*.p12
+*.key
+
+# Test results and coverage
+TestResults/
+coverage/
+*.coverage
+*.coveragexml
+
+# Logs and OS files
+*.log
+.DS_Store
+Thumbs.db
