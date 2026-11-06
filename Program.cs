@@ -24,6 +24,7 @@ builder.Services.AddChatClient(
 
 builder.Services.AddScoped<IChatServices, ChatServices>();
 
+builder.Services.AddScoped<ICompanionService, CompanionService>();
 var app = builder.Build();
 
 

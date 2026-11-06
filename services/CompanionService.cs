@@ -1,0 +1,99 @@
+using Microsoft.EntityFrameworkCore;
+public class CompanionService : ICompanionService
+{
+    private readonly CompanionDbContext _db;
+    public CompanionService(CompanionDbContext db)
+    {
+        _db = db;
+    }
+    
+    public async Task<CompanionResponse> CreateAsync(
+        CreateCompanionRequest request,
+        string userId)
+    {
+        Companion companion = new Companion
+        {
+            UserId = userId,
+            Name = request.Name,
+            RelationshipType = request.RelationshipType,
+            Personality = request.Personality,
+            CommunicationStyle = request.CommunicationStyle
+        };
+        _db.Companions.Add(companion);
+        await _db.SaveChangesAsync();
+        return new CompanionResponse
+        {
+            Id = companion.Id,
+            Name = companion.Name,
+            RelationshipType = companion.RelationshipType,
+            Personality = companion.Personality,
+            CommunicationStyle = companion.CommunicationStyle,
+            CreatedAt = companion.CreatedAt
+        };
+    }
+
+    public async Task<List<CompanionResponse>> GetAllAsync(string userId)
+    {
+        return await _db.Companions
+            .AsNoTracking()
+            .Where(c => c.UserId == userId)
+            .OrderByDescending(c => c.CreatedAt)
+            .Select(c => new CompanionResponse
+            {
+                Id = c.Id,
+                Name = c.Name,
+                RelationshipType = c.RelationshipType,
+                Personality = c.Personality,
+                CommunicationStyle = c.CommunicationStyle,
+                CreatedAt = c.CreatedAt
+            })
+            .ToListAsync();
+    }
+
+    public async Task<CompanionResponse> UpdateAsync(Guid companionId, CreateCompanionRequest request, string userId)
+    {
+        var companion = await _db.Companions
+            .FirstOrDefaultAsync(c => c.Id == companionId && c.UserId == userId);
+
+        if (companion == null)
+        {
+            throw new KeyNotFoundException("Companion not found.");
+        }
+
+        companion.Name = request.Name;
+        companion.RelationshipType = request.RelationshipType;
+        companion.Personality = request.Personality;
+        companion.CommunicationStyle = request.CommunicationStyle;
+
+        await _db.SaveChangesAsync();
+
+        return new CompanionResponse
+        {
+            Id = companion.Id,
+            Name = companion.Name,
+            RelationshipType = companion.RelationshipType,
+            Personality = companion.Personality,
+            CommunicationStyle = companion.CommunicationStyle,
+            CreatedAt = companion.CreatedAt
+        };
+    }
+
+    public async Task DeleteAsync(Guid companionId, string userId)
+    {
+        var companion = await _db.Companions
+            .FirstOrDefaultAsync(c => c.Id == companionId && c.UserId == userId);
+
+        if (companion == null)
+        {
+            throw new KeyNotFoundException("Companion not found.");
+        }
+        var conversations = await _db.Conversations
+            .Where(c => c.CompanionId == companion.Id)
+            .ToListAsync();
+
+        _db.Conversations.RemoveRange(conversations);
+        _db.Companions.Remove(companion);
+
+        await _db.SaveChangesAsync();
+    }
+}

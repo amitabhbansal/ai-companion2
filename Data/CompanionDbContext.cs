@@ -8,4 +8,15 @@ public class CompanionDbContext : IdentityDbContext<ApplicationUser>
 
     public DbSet<Conversation> Conversations { get; set; }
     public DbSet<ConversationMessage> ConversationMessages { get; set; }
+    public DbSet<Companion> Companions { get; set; }
+    protected override void OnModelCreating(ModelBuilder builder)
+    {
+        base.OnModelCreating(builder);
+
+        builder.Entity<Conversation>()
+            .HasOne(c => c.Companion)
+            .WithMany()
+            .HasForeignKey(c => c.CompanionId)
+            .OnDelete(DeleteBehavior.Restrict);
+    }
 }

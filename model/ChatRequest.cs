@@ -5,4 +5,5 @@ public class ChatRequest
         [Required]
         [StringLength(4000)]
         public string Message { get; set; } =  string.Empty;
+        public Guid? CompanionId { get; set; }
 }

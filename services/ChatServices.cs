@@ -1,5 +1,7 @@
 using Microsoft.Extensions.AI;
 using Microsoft.EntityFrameworkCore;
+using System.Text;
+using System.Runtime.CompilerServices;
 public class ChatServices : IChatServices
 {
     private readonly IChatClient _chatClient;
@@ -9,16 +11,31 @@ public class ChatServices : IChatServices
         _chatClient = chatClient;
         _db = db;
     }
-    public async Task<ChatReply> GetResponseAsync(ChatRequest req, string userId)
+    private async Task<(Conversation Conversation, List<ChatMessage> Messages)> PrepareTurnAsync(
+        ChatRequest request, string userId)
     {
         Conversation conversation;
-        if(req.ConversationId == Guid.Empty)
+        if(request.ConversationId == Guid.Empty)
         {
             //create a new conversation
+            if (request.CompanionId is null)
+            {
+                throw new ArgumentException(
+                    "CompanionId is required when starting a conversation.");
+            }
+
+            var companion = await _db.Companions
+                .SingleOrDefaultAsync(c =>
+                    c.Id == request.CompanionId && c.UserId == userId)
+                ?? throw new KeyNotFoundException("Companion not found.");
+
             conversation = new Conversation
             {
-                UserId = userId
+                UserId = userId,
+                CompanionId = companion.Id,
+                Companion = companion
             };
+
             _db.Conversations.Add(conversation);
         }
         else 
@@ -26,7 +43,8 @@ public class ChatServices : IChatServices
             //load the existing conversation with its messages
             conversation = await _db.Conversations
                 .Include(c => c.Messages)
-                .SingleOrDefaultAsync(c => c.Id == req.ConversationId && c.UserId == userId)
+                .Include(c => c.Companion)
+                .SingleOrDefaultAsync(c => c.Id == request.ConversationId && c.UserId == userId)
                 ?? throw new KeyNotFoundException("Conversation not found.");
         }
         
@@ -35,11 +53,38 @@ public class ChatServices : IChatServices
         {
             ConversationId = conversationId,
             Role = "user",
-            Content = req.Message
+            Content = request.Message
         };
 
         _db.ConversationMessages.Add(userMessage);
         await _db.SaveChangesAsync();
+
+        //fetching the messages from the coversation in order
+        var messages = conversation.Messages
+            .OrderBy(m => m.CreatedAt)
+            .Select(m => new ChatMessage(new ChatRole(m.Role), m.Content))
+            .ToList();
+        //system prompt to set the context for the chat
+        var systemPrompt = $"""
+            You are {conversation.Companion.Name}, the user's {conversation.Companion.RelationshipType}.
+
+            Personality:
+            {conversation.Companion.Personality}
+
+            Communication style:
+            {conversation.Companion.CommunicationStyle}
+
+            Stay consistent with these settings.
+            Respond naturally and conversationally.
+            """;
+        messages.Insert(0, new ChatMessage(ChatRole.System, systemPrompt));
+        return (conversation, messages);
+    }
+
+    public async Task<ChatReply> GetResponseAsync(ChatRequest req, string userId)
+    {
+        var (conversation, messages) = await PrepareTurnAsync(req, userId);
+        var conversationId = conversation.Id;
 
         var options = new ChatOptions
         {
@@ -49,11 +94,6 @@ public class ChatServices : IChatServices
                     Think = false
                 }
         };
-        //fetching the messages from the coversation in order
-        var messages = conversation.Messages
-            .OrderBy(m => m.CreatedAt)
-            .Select(m => new ChatMessage(new ChatRole(m.Role), m.Content))
-            .ToList();
         //getting the response from the chat client
         ChatResponse response = await _chatClient.GetResponseAsync(messages, options);
         //storing the response in the coversation
@@ -76,6 +116,71 @@ public class ChatServices : IChatServices
         return reply;
     }
 
+   public async IAsyncEnumerable<ChatStreamEvent> StreamResponseAsync(
+    ChatRequest request,
+    string userId,
+    [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        var (conversation, messages) = await PrepareTurnAsync(request, userId);
+        var conversationId = conversation.Id;
+        yield return new ChatStreamEvent
+        {
+            Name = "start",
+            ConversationId = conversationId
+        };
+        var options = new ChatOptions
+        {
+            RawRepresentationFactory = _ =>
+                new OllamaSharp.Models.Chat.ChatRequest
+                {
+                    Think = false
+                }
+        };
+
+        var reply = new StringBuilder();
+
+        try
+        {
+            await foreach (var update in _chatClient.GetStreamingResponseAsync(
+                messages, options, cancellationToken))
+            {
+                var text = update.Text;
+
+                if (string.IsNullOrEmpty(text))
+                {
+                    continue;
+                }
+
+                reply.Append(text);
+                yield return new ChatStreamEvent
+                {
+                    Name = "delta",
+                    Text = text
+                };
+            }
+        }
+        finally
+        {
+            if (reply.Length > 0)
+            {
+                var assistantMessage = new ConversationMessage
+                {
+                    ConversationId = conversationId,
+                    Role = "assistant",
+                    Content = reply.ToString()
+                };
+
+                _db.ConversationMessages.Add(assistantMessage);
+                await _db.SaveChangesAsync(CancellationToken.None);
+            }
+        }
+        yield return new ChatStreamEvent
+        {
+            Name = "done",
+            ConversationId = conversationId
+        };
+    }
+
     public async Task<List<ConversationListItem>> GetAllConversationsAsync(string userId)
     {
         var conversations = await _db.Conversations
@@ -96,6 +201,7 @@ public class ChatServices : IChatServices
         var conversation = await _db.Conversations
             .AsNoTracking()
             .Include(c => c.Messages)
+            .Include(c => c.Companion)
             .SingleOrDefaultAsync(c => c.Id == conversationId && c.UserId == userId)
             ?? throw new KeyNotFoundException("Conversation not found.");
 
