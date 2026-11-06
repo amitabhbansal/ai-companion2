@@ -11,6 +11,7 @@ public class CompanionService : ICompanionService
         CreateCompanionRequest request,
         string userId)
     {
+        // Ownership comes from the authenticated caller, never from request JSON.
         Companion companion = new Companion
         {
             UserId = userId,
@@ -60,6 +61,7 @@ public class CompanionService : ICompanionService
             throw new KeyNotFoundException("Companion not found.");
         }
 
+        // This entity is tracked, so SaveChanges detects these edits without Update().
         companion.Name = request.Name;
         companion.RelationshipType = request.RelationshipType;
         companion.Personality = request.Personality;
@@ -87,13 +89,16 @@ public class CompanionService : ICompanionService
         {
             throw new KeyNotFoundException("Companion not found.");
         }
+        // Load children before marking the parent deleted so EF can order the deletes.
         var conversations = await _db.Conversations
             .Where(c => c.CompanionId == companion.Id)
             .ToListAsync();
 
+        // SQL Server cascades each conversation deletion to its messages.
         _db.Conversations.RemoveRange(conversations);
         _db.Companions.Remove(companion);
 
+        // One save commits the related deletions together in a transaction.
         await _db.SaveChangesAsync();
     }
 }

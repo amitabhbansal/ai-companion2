@@ -11,6 +11,7 @@ public class ChatServices : IChatServices
         _chatClient = chatClient;
         _db = db;
     }
+    // Both chat endpoints share ownership checks, user-message saving, and prompt preparation.
     private async Task<(Conversation Conversation, List<ChatMessage> Messages)> PrepareTurnAsync(
         ChatRequest request,
         string userId,
@@ -19,7 +20,7 @@ public class ChatServices : IChatServices
         Conversation conversation;
         if(request.ConversationId == Guid.Empty)
         {
-            //create a new conversation
+            // A new thread needs a companion owned by the signed-in user.
             if (request.CompanionId is null)
             {
                 throw new ArgumentException(
@@ -43,7 +44,7 @@ public class ChatServices : IChatServices
         }
         else 
         {
-            //load the existing conversation with its messages
+            // Filter by owner as well as ID so another user cannot access this thread.
             conversation = await _db.Conversations
                 .Include(c => c.Messages)
                 .Include(c => c.Companion)
@@ -61,15 +62,17 @@ public class ChatServices : IChatServices
             Content = request.Message
         };
 
+        // Add explicitly: these messages have IDs already, but they are new database rows.
         _db.ConversationMessages.Add(userMessage);
+        // Record the submitted message even if model generation later fails.
         await _db.SaveChangesAsync(cancellationToken);
 
-        //fetching the messages from the coversation in order
+        // Convert stored messages into the AI library's input format, oldest first.
         var messages = conversation.Messages
             .OrderBy(m => m.CreatedAt)
             .Select(m => new ChatMessage(new ChatRole(m.Role), m.Content))
             .ToList();
-        //system prompt to set the context for the chat
+        // Rebuild from current settings each turn; do not store duplicate system messages.
         var systemPrompt = $"""
             You are {conversation.Companion.Name}, the user's {conversation.Companion.RelationshipType}.
 
@@ -99,9 +102,7 @@ public class ChatServices : IChatServices
                     Think = false
                 }
         };
-        //getting the response from the chat client
         ChatResponse response = await _chatClient.GetResponseAsync(messages, options);
-        //storing the response in the coversation
         var assistantMessage = new ConversationMessage
         {
             ConversationId = conversationId,
@@ -142,6 +143,7 @@ public class ChatServices : IChatServices
                 }
         };
 
+        // Collect the same chunks we send, so the saved reply matches the streamed answer.
         var reply = new StringBuilder();
 
         try
@@ -166,6 +168,7 @@ public class ChatServices : IChatServices
         }
         finally
         {
+            // Also save partial text when generation is cancelled or the consumer stops reading.
             if (reply.Length > 0)
             {
                 var assistantMessage = new ConversationMessage
@@ -176,9 +179,11 @@ public class ChatServices : IChatServices
                 };
 
                 _db.ConversationMessages.Add(assistantMessage);
+                // The request token may be cancelled; saving generated text must still finish.
                 await _db.SaveChangesAsync(CancellationToken.None);
             }
         }
+        // Reaching here means generation and the final save completed without an exception.
         yield return new ChatStreamEvent
         {
             Name = "done",
@@ -188,17 +193,31 @@ public class ChatServices : IChatServices
 
     public async Task<List<ConversationListItem>> GetAllConversationsAsync(string userId)
     {
-        var conversations = await _db.Conversations
+        // Project in SQL: return sidebar fields without loading complete message histories.
+        return await _db.Conversations
             .AsNoTracking()
             .Where(c => c.UserId == userId)
-            .OrderByDescending(c => c.CreatedAt)
+            .Select(c => new ConversationListItem
+            {
+                Id = c.Id,
+                CompanionId = c.CompanionId,
+                CompanionName = c.Companion.Name,
+                CreatedAt = c.CreatedAt,
+                LastMessage = c.Messages
+                    .OrderByDescending(m => m.CreatedAt)
+                    .ThenByDescending(m => m.Id)
+                    .Select(m => m.Content)
+                    .FirstOrDefault(),
+                LastMessageAt = c.Messages
+                    .OrderByDescending(m => m.CreatedAt)
+                    .ThenByDescending(m => m.Id)
+                    .Select(m => (DateTime?)m.CreatedAt)
+                    .FirstOrDefault()
+            })
+            // Threads with recent messages come first; empty threads use their creation time.
+            .OrderByDescending(c => c.LastMessageAt ?? c.CreatedAt)
+            .ThenByDescending(c => c.Id)
             .ToListAsync();
-
-        return new List<ConversationListItem>(conversations.Select(c => new ConversationListItem
-        {
-            Id = c.Id,
-            CreatedAt = c.CreatedAt
-        }));
     }
 
     public async Task<ConversationResponse> GetConversationByIdAsync(Guid conversationId, string userId)
@@ -213,6 +232,8 @@ public class ChatServices : IChatServices
         return new ConversationResponse
         {
             Id = conversation.Id,
+            CompanionId = conversation.CompanionId,
+            CompanionName = conversation.Companion.Name,
             CreatedAt = conversation.CreatedAt,
             Messages = conversation.Messages
                 .OrderBy(m => m.CreatedAt)

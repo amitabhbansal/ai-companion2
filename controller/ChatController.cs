@@ -107,6 +107,7 @@ public class ChatController : ControllerBase
             return;
         }
 
+        // SSE keeps the response open and sends named events as text becomes available.
         Response.ContentType = "text/event-stream";
         Response.Headers.CacheControl = "no-cache";
         Response.Headers["X-Accel-Buffering"] = "no";
@@ -124,6 +125,7 @@ public class ChatController : ControllerBase
                     $"event: {streamEvent.Name}\ndata: {json}\n\n",
                     cancellationToken);
 
+                // Send this frame now instead of waiting for the full reply.
                 await Response.Body.FlushAsync(cancellationToken);
             }
         }
@@ -155,6 +157,7 @@ public class ChatController : ControllerBase
 
     private async Task WriteStreamFailureAsync(int status, string message)
     {
+        // Before the first frame we can set an HTTP error; afterward send an SSE error event.
         if (!Response.HasStarted)
         {
             Response.StatusCode = status;
