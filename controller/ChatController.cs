@@ -8,9 +8,14 @@ using System.Security.Claims;
 public class ChatController : ControllerBase
 {
     private readonly IChatServices _chatServices;
-    public ChatController(IChatServices chatServices)
+    private readonly ILogger<ChatController> _logger;
+
+    public ChatController(
+        IChatServices chatServices,
+        ILogger<ChatController> logger)
     {
         _chatServices = chatServices;
+        _logger = logger;
     }
     [HttpPost]
     public async Task<IActionResult> Chat(ChatRequest request)
@@ -134,6 +139,17 @@ public class ChatController : ControllerBase
         catch (ArgumentException exception)
         {
             await WriteStreamFailureAsync(400, exception.Message);
+        }
+        catch (Exception exception)
+        {
+            _logger.LogError(exception, "Streaming chat failed.");
+
+            if (!cancellationToken.IsCancellationRequested)
+            {
+                await WriteStreamFailureAsync(
+                    StatusCodes.Status500InternalServerError,
+                    "The reply could not be completed. Please try again.");
+            }
         }
     }
 
