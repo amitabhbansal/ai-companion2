@@ -12,7 +12,9 @@ public class ChatServices : IChatServices
         _db = db;
     }
     private async Task<(Conversation Conversation, List<ChatMessage> Messages)> PrepareTurnAsync(
-        ChatRequest request, string userId)
+        ChatRequest request,
+        string userId,
+        CancellationToken cancellationToken = default)
     {
         Conversation conversation;
         if(request.ConversationId == Guid.Empty)
@@ -26,7 +28,8 @@ public class ChatServices : IChatServices
 
             var companion = await _db.Companions
                 .SingleOrDefaultAsync(c =>
-                    c.Id == request.CompanionId && c.UserId == userId)
+                    c.Id == request.CompanionId && c.UserId == userId,
+                    cancellationToken)
                 ?? throw new KeyNotFoundException("Companion not found.");
 
             conversation = new Conversation
@@ -44,7 +47,9 @@ public class ChatServices : IChatServices
             conversation = await _db.Conversations
                 .Include(c => c.Messages)
                 .Include(c => c.Companion)
-                .SingleOrDefaultAsync(c => c.Id == request.ConversationId && c.UserId == userId)
+                .SingleOrDefaultAsync(
+                    c => c.Id == request.ConversationId && c.UserId == userId,
+                    cancellationToken)
                 ?? throw new KeyNotFoundException("Conversation not found.");
         }
         
@@ -57,7 +62,7 @@ public class ChatServices : IChatServices
         };
 
         _db.ConversationMessages.Add(userMessage);
-        await _db.SaveChangesAsync();
+        await _db.SaveChangesAsync(cancellationToken);
 
         //fetching the messages from the coversation in order
         var messages = conversation.Messages
@@ -121,7 +126,7 @@ public class ChatServices : IChatServices
     string userId,
     [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        var (conversation, messages) = await PrepareTurnAsync(request, userId);
+        var (conversation, messages) = await PrepareTurnAsync(request, userId, cancellationToken);
         var conversationId = conversation.Id;
         yield return new ChatStreamEvent
         {
