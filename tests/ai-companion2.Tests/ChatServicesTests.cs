@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using Microsoft.Data.Sqlite;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
 using Xunit;
@@ -19,6 +20,44 @@ public class ChatServicesTests
             .UseSqlite(connection)
             .Options;
 
+        await AssertLatest20MessagesAsync(options, streaming);
+    }
+
+    [Fact]
+    [Trait("Category", "SqlServer")]
+    public async Task SendAsync_WithSameTimestamp_UsesSqlServerGuidOrder()
+    {
+        var connectionString = Environment.GetEnvironmentVariable(
+            "COMPANION_TEST_SQLSERVER_CONNECTION_STRING")
+            ?? throw new InvalidOperationException(
+                "Set COMPANION_TEST_SQLSERVER_CONNECTION_STRING to a SQL Server connection " +
+                "with permission to create and drop temporary test databases.");
+
+        // Never create tables in, or delete, the configured application database.
+        var builder = new SqlConnectionStringBuilder(connectionString)
+        {
+            InitialCatalog = $"CompanionHistoryTests_{Guid.NewGuid():N}"
+        };
+        var options = new DbContextOptionsBuilder<CompanionDbContext>()
+            .UseSqlServer(builder.ConnectionString)
+            .Options;
+
+        try
+        {
+            await AssertLatest20MessagesAsync(options, streaming: false, sameTimestamp: true);
+        }
+        finally
+        {
+            await using var cleanupDb = new CompanionDbContext(options);
+            await cleanupDb.Database.EnsureDeletedAsync();
+        }
+    }
+
+    private static async Task AssertLatest20MessagesAsync(
+        DbContextOptions<CompanionDbContext> options,
+        bool streaming,
+        bool sameTimestamp = false)
+    {
         const string userId = "regression-user";
         var conversationId = Guid.NewGuid();
 
@@ -48,10 +87,17 @@ public class ChatServicesTests
             {
                 seedDb.ConversationMessages.Add(new ConversationMessage
                 {
+                    // These IDs sort m06 first in SQL Server, but m07 first in .NET.
+                    Id = sameTimestamp ? number switch
+                    {
+                        6 => Guid.Parse("00000001-0000-0000-0000-000000000000"),
+                        7 => Guid.Parse("00000000-0000-0000-0000-000000000001"),
+                        _ => Guid.NewGuid()
+                    } : Guid.NewGuid(),
                     ConversationId = conversationId,
                     Role = number % 2 == 1 ? "user" : "assistant",
                     Content = $"m{number:00}",
-                    CreatedAt = start.AddSeconds(number)
+                    CreatedAt = start.AddSeconds(sameTimestamp && number == 7 ? 6 : number)
                 });
             }
 
