@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
@@ -5,8 +6,10 @@ using Xunit;
 
 public class ChatServicesTests
 {
-    [Fact]
-    public async Task SendAsync_SendsLatest20MessagesIncludingCurrentOnce()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendAsync_SendsLatest20MessagesIncludingCurrentOnce(bool streaming)
     {
         // Arrange: keep this connection open so the temporary database survives
         // across the separate seeding and service contexts.
@@ -60,12 +63,24 @@ public class ChatServicesTests
         using var client = new CapturingChatClient();
         var service = new ChatServices(client, db, new ChatOptions());
 
-        // Act: exercise the public normal-chat path, which calls PrepareTurnAsync.
-        await service.GetResponseAsync(new ChatRequest
+        // Act: both public chat paths use PrepareTurnAsync.
+        var request = new ChatRequest
         {
             ConversationId = conversationId,
             Message = "m25"
-        }, userId);
+        };
+        if (streaming)
+        {
+            // Reading to the end executes model generation and the final save.
+            await foreach (var streamEvent in service.StreamResponseAsync(request, userId))
+            {
+                // The shared assertions below inspect the model input, not response events.
+            }
+        }
+        else
+        {
+            await service.GetResponseAsync(request, userId);
+        }
 
         // Assert: persona first, followed by exactly m06 through m25.
         var sent = Assert.IsType<ChatMessage[]>(client.CapturedMessages);
@@ -99,11 +114,17 @@ public class ChatServicesTests
                 new ChatResponse(new ChatMessage(ChatRole.Assistant, "Test reply")));
         }
 
-        public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+        public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
             IEnumerable<ChatMessage> messages,
             ChatOptions? options = null,
-            CancellationToken cancellationToken = default)
-            => throw new NotSupportedException("This test covers only normal chat.");
+            [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            CapturedMessages = messages.ToArray();
+            await Task.Yield();
+            cancellationToken.ThrowIfCancellationRequested();
+            yield return new ChatResponseUpdate(ChatRole.Assistant, "Test ");
+            yield return new ChatResponseUpdate(ChatRole.Assistant, "reply");
+        }
 
         public object? GetService(Type serviceType, object? serviceKey = null) => null;
 
