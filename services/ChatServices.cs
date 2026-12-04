@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.Extensions.AI;
 using Microsoft.EntityFrameworkCore;
 using System.Text;
@@ -6,17 +7,22 @@ public class ChatServices : IChatServices
 {
     private readonly IChatClient _chatClient;
     private readonly CompanionDbContext _db;
-    public ChatServices(IChatClient chatClient, CompanionDbContext db)
+    private readonly ChatOptions _chatOptions;
+    public ChatServices(
+        IChatClient chatClient,
+        CompanionDbContext db,
+        ChatOptions chatOptions)
     {
         _chatClient = chatClient;
         _db = db;
+        _chatOptions = chatOptions;
     }
     // Both chat endpoints share ownership checks, user-message saving, and prompt preparation.
     private async Task<(Conversation Conversation, List<ChatMessage> Messages)> PrepareTurnAsync(
         ChatRequest request,
         string userId,
         CancellationToken cancellationToken = default)
-    {
+    { 
         Conversation conversation;
         if(request.ConversationId == Guid.Empty)
         {
@@ -46,7 +52,6 @@ public class ChatServices : IChatServices
         {
             // Filter by owner as well as ID so another user cannot access this thread.
             conversation = await _db.Conversations
-                .Include(c => c.Messages)
                 .Include(c => c.Companion)
                 .SingleOrDefaultAsync(
                     c => c.Id == request.ConversationId && c.UserId == userId,
@@ -54,6 +59,11 @@ public class ChatServices : IChatServices
                 ?? throw new KeyNotFoundException("Conversation not found.");
         }
         
+        // IDs help locate a request in traces; message text stays out of these tags.
+        Activity.Current?
+            .SetTag("conversation.id", conversation.Id)
+            .SetTag("companion.id", conversation.CompanionId);
+
         var conversationId = conversation.Id;
         var userMessage = new ConversationMessage
         {
@@ -67,11 +77,27 @@ public class ChatServices : IChatServices
         // Record the submitted message even if model generation later fails.
         await _db.SaveChangesAsync(cancellationToken);
 
-        // Convert stored messages into the AI library's input format, oldest first.
-        var messages = conversation.Messages
+        // Fetch only the newest 20 previous non-system messages.
+        var recentMessages = await _db.ConversationMessages
+            .AsNoTracking()
+            .Where(m =>
+                m.ConversationId == conversationId &&
+                m.Role != "system" &&
+                m.Id != userMessage.Id)
+            .OrderByDescending(m => m.CreatedAt)
+            .ThenByDescending(m => m.Id)
+            .Take(20)
+            .ToListAsync(cancellationToken);
+
+        // Present that history to the model in chronological order.
+        var messages = recentMessages
             .OrderBy(m => m.CreatedAt)
+            .ThenBy(m => m.Id)
             .Select(m => new ChatMessage(new ChatRole(m.Role), m.Content))
             .ToList();
+
+        // The current turn was excluded from the query; include it exactly once.
+        messages.Add(new ChatMessage(ChatRole.User, userMessage.Content));
         // Rebuild from current settings each turn; do not store duplicate system messages.
         var systemPrompt = $"""
             You are {conversation.Companion.Name}, the user's {conversation.Companion.RelationshipType}.
@@ -94,15 +120,7 @@ public class ChatServices : IChatServices
         var (conversation, messages) = await PrepareTurnAsync(req, userId);
         var conversationId = conversation.Id;
 
-        var options = new ChatOptions
-        {
-            RawRepresentationFactory = _ =>
-                new OllamaSharp.Models.Chat.ChatRequest
-                {
-                    Think = false
-                }
-        };
-        ChatResponse response = await _chatClient.GetResponseAsync(messages, options);
+        ChatResponse response = await _chatClient.GetResponseAsync(messages, _chatOptions);
         var assistantMessage = new ConversationMessage
         {
             ConversationId = conversationId,
@@ -134,14 +152,6 @@ public class ChatServices : IChatServices
             Name = "start",
             ConversationId = conversationId
         };
-        var options = new ChatOptions
-        {
-            RawRepresentationFactory = _ =>
-                new OllamaSharp.Models.Chat.ChatRequest
-                {
-                    Think = false
-                }
-        };
 
         // Collect the same chunks we send, so the saved reply matches the streamed answer.
         var reply = new StringBuilder();
@@ -149,7 +159,7 @@ public class ChatServices : IChatServices
         try
         {
             await foreach (var update in _chatClient.GetStreamingResponseAsync(
-                messages, options, cancellationToken))
+                messages, _chatOptions, cancellationToken))
             {
                 var text = update.Text;
 

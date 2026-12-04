@@ -3,6 +3,7 @@ using OllamaSharp;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.AddCompanionMonitoring();
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
     {
@@ -23,6 +24,15 @@ builder.Services.AddAuthorization();
 
 var ollama = builder.Configuration.GetSection("Ollama");
 
+// Omit the provider-specific option when unset; some models reject a think parameter.
+var think = ollama.GetValue<bool?>("Think");
+builder.Services.AddSingleton(new ChatOptions
+{
+    RawRepresentationFactory = think is null
+        ? null
+        : _ => new OllamaSharp.Models.Chat.ChatRequest { Think = think.Value }
+});
+
 // The reducer API is experimental; suppress its diagnostic only around this registration.
 #pragma warning disable MEAI001
 
@@ -31,7 +41,11 @@ builder.Services.AddChatClient(
         new Uri(ollama["Endpoint"] ?? "http://localhost:11434"),
         ollama["Model"] ?? "qwen3:8b"))
     // Keep the system prompt and 20 recent non-system messages; stored history is unchanged.
-    .UseChatReducer(new MessageCountingChatReducer(20));
+    .UseChatReducer(new MessageCountingChatReducer(20))
+    .UseOpenTelemetry(
+        sourceName: MonitoringExtensions.AiSourceName,
+        // Record timing and usage metadata, not private prompts or generated text.
+        configure: telemetry => telemetry.EnableSensitiveData = false);
 
 #pragma warning restore MEAI001
 

@@ -1,0 +1,11 @@
+services:
+  dashboard:
+    image: mcr.microsoft.com/aspire/dashboard:13.6.2
+    container_name: companion2-dashboard
+    env_file:
+      - .env.monitoring
+    ports:
+      # Keep browser access and telemetry ingestion local to this machine.
+      - "127.0.0.1:18888:18888"
+      - "127.0.0.1:4317:18889"
+      - "127.0.0.1:4318:18890"
