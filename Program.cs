@@ -40,8 +40,6 @@ builder.Services.AddChatClient(
     new OllamaApiClient(
         new Uri(ollama["Endpoint"] ?? "http://localhost:11434"),
         ollama["Model"] ?? "qwen3:8b"))
-    // Keep the system prompt and 20 recent non-system messages; stored history is unchanged.
-    .UseChatReducer(new MessageCountingChatReducer(20))
     .UseOpenTelemetry(
         sourceName: MonitoringExtensions.AiSourceName,
         // Record timing and usage metadata, not private prompts or generated text.

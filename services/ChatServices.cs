@@ -77,7 +77,7 @@ public class ChatServices : IChatServices
         // Record the submitted message even if model generation later fails.
         await _db.SaveChangesAsync(cancellationToken);
 
-        // Fetch only the newest 20 previous non-system messages.
+        // Fetch only the newest 19 previous non-system messages.
         var recentMessages = await _db.ConversationMessages
             .AsNoTracking()
             .Where(m =>
@@ -86,17 +86,16 @@ public class ChatServices : IChatServices
                 m.Id != userMessage.Id)
             .OrderByDescending(m => m.CreatedAt)
             .ThenByDescending(m => m.Id)
-            .Take(20)
+            .Take(19)
             .ToListAsync(cancellationToken);
 
         // Present that history to the model in chronological order.
+       recentMessages.Reverse();
+
         var messages = recentMessages
-            .OrderBy(m => m.CreatedAt)
-            .ThenBy(m => m.Id)
             .Select(m => new ChatMessage(new ChatRole(m.Role), m.Content))
             .ToList();
 
-        // The current turn was excluded from the query; include it exactly once.
         messages.Add(new ChatMessage(ChatRole.User, userMessage.Content));
         // Rebuild from current settings each turn; do not store duplicate system messages.
         var systemPrompt = $"""
