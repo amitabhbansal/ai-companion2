@@ -62,6 +62,12 @@ builder.Services.AddScoped<IMessageMemoryService, MessageMemoryService>();
 builder.Services.AddScoped<IMemoryDeletionService, MessageMemoryService>();
 
 builder.Services.AddHostedService<MessageIndexingWorker>();
+builder.Services.AddScoped<IMemoryExtractor, OllamaMemoryExtractor>();
+builder.Services.AddSingleton<IManagedMemoryVectors, QdrantManagedMemoryVectors>();
+builder.Services.AddScoped<IManagedMemoryContext, ManagedMemoryContext>();
+builder.Services.AddScoped<ManagedMemoryProcessor>();
+builder.Services.AddScoped<MemoryManagementService>();
+builder.Services.AddHostedService<ManagedMemoryWorker>();
 
 builder.Services.AddScoped<
     IMessageMemorySearchService,

@@ -34,6 +34,7 @@ function App() {
   const [deletingCompanion, setDeletingCompanion] = useState<Companion | null>(null)
   const [deletingConversation, setDeletingConversation] = useState<ConversationListItem | null>(null)
   const [conversation, setConversation] = useState<Conversation | null>(null)
+  const [useCompanionMemory, setUseCompanionMemory] = useState(true)
   // A chat session is one open chat pane. It stays stable even when a new conversation gets its id mid-stream.
   const sessionRef = useRef(0)
   const [chatSession, setChatSession] = useState(0)
@@ -112,6 +113,7 @@ function App() {
   }
 
   const openCompanion = (companion: Companion) => {
+    setUseCompanionMemory(true)
     openSession()
     setSelectedCompanion(companion)
     setConversation(null)
@@ -127,7 +129,9 @@ function App() {
     setLoadingConversation(true)
     navigate('chat')
     try {
-      setConversation(await api.getConversation(item.id))
+      const loaded = await api.getConversation(item.id)
+      setConversation(loaded)
+      setUseCompanionMemory(loaded.useCompanionMemory ?? true)
     } catch (caught) {
       handleError(caught)
     } finally {
@@ -243,8 +247,8 @@ function App() {
     setPendingSessions((sessions) => new Set(sessions).add(requestSession))
     setConversation((current) =>
       current
-        ? { ...current, messages: [...current.messages, optimistic] }
-        : { id: '', companionId: companion.id, companionName: companion.name, messages: [optimistic] },
+        ? { ...current, messages: [...current.messages, optimistic], useCompanionMemory }
+        : { id: '', companionId: companion.id, companionName: companion.name, messages: [optimistic], useCompanionMemory },
     )
 
     // Only apply to the session that made the request; the user may have switched chats meanwhile.
@@ -255,7 +259,7 @@ function App() {
 
     try {
       await api.chatStream(
-        requestConversationId ? { conversationId: requestConversationId, message } : { companionId: companion.id, message },
+        requestConversationId ? { conversationId: requestConversationId, message, useCompanionMemory } : { companionId: companion.id, message, useCompanionMemory },
         {
           // Adopting the id early means a stopped turn still knows which conversation it belongs to.
           onStart: (conversationId) => {
@@ -327,6 +331,7 @@ function App() {
           />
         ) : activeScreen === 'chat' && selectedCompanion ? (
           <ChatView
+            key={chatSession}
             companion={selectedCompanion}
             conversation={conversation}
             session={chatSession}
@@ -334,7 +339,10 @@ function App() {
             loadingConversation={loadingConversation}
             error={error}
             onOpenMenu={openMenu}
-            onNewChat={() => { openSession(); setConversation(null); setError(null) }}
+            onNewChat={() => { openSession(); setConversation(null); setUseCompanionMemory(true); setError(null) }}
+            useCompanionMemory={useCompanionMemory}
+            onUseCompanionMemory={setUseCompanionMemory}
+            onOpenSource={id => { const source = conversations.find(c => c.id === id); if (source) void openConversation(source); else setError('Source chat is no longer available. Refresh the conversation list.') }}
             onSend={sendMessage}
             onStop={stopGenerating}
           />

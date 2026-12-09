@@ -1,5 +1,6 @@
 public class ConversationResponse
 {
+    public bool UseCompanionMemory { get; set; }
     public Guid Id { get; set; }
     public Guid CompanionId { get; set; }
     public string CompanionName { get; set; } = string.Empty;

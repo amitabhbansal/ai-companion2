@@ -5,6 +5,7 @@ import { CompanionAvatar } from '../../components/ui/avatar'
 import { ErrorNotice } from '../../components/ui/notice'
 import { Composer } from './Composer'
 import { MessageBubble, ThinkingBubble } from './MessageBubble'
+import { MemoryPanel } from './MemoryPanel'
 
 interface Props {
   companion: Companion
@@ -17,11 +18,15 @@ interface Props {
   onNewChat: () => void
   onSend: (message: string) => Promise<void>
   onStop: () => void
+  useCompanionMemory: boolean
+  onUseCompanionMemory: (value: boolean) => void
+  onOpenSource: (id: string) => void
 }
 
 const starters = ['Tell me a little about yourself', "I've had a long day", 'Help me think something through', "Let's just talk"]
 
-export function ChatView({ companion, conversation, session, pending, loadingConversation, error, onOpenMenu, onNewChat, onSend, onStop }: Props) {
+export function ChatView({ companion, conversation, session, pending, loadingConversation, error, onOpenMenu, onNewChat, onSend, onStop, useCompanionMemory, onUseCompanionMemory, onOpenSource }: Props) {
+  const [memoryOpen, setMemoryOpen] = useState(false)
   const [draft, setDraft] = useState('')
   const [showJump, setShowJump] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -99,6 +104,7 @@ export function ChatView({ companion, conversation, session, pending, loadingCon
             <span className="hidden sm:inline">New chat</span>
           </button>
         )}
+        <button onClick={() => setMemoryOpen(true)} className="focus-ring rounded-lg px-2.5 py-2 text-sm hover:bg-surface-2">Memories</button>
       </header>
 
       <div key={session} ref={scrollRef} onScroll={handleScroll} className="scroll-area flex-1 overflow-y-auto">
@@ -160,6 +166,10 @@ export function ChatView({ companion, conversation, session, pending, loadingCon
         )}
       </div>
 
+      <label className="mx-auto flex w-full max-w-3xl items-center gap-2 px-5 pt-2 text-xs text-muted">
+        <input type="checkbox" checked={useCompanionMemory} disabled={pending || loadingConversation} onChange={e => onUseCompanionMemory(e.target.checked)} />
+        Use companion profile in this chat (applies on your next message)
+      </label>
       <Composer
         value={draft}
         disabled={loadingConversation}
@@ -169,6 +179,7 @@ export function ChatView({ companion, conversation, session, pending, loadingCon
         onSubmit={() => void submit()}
         onStop={onStop}
       />
+      {memoryOpen && <MemoryPanel companionId={companion.id} conversationId={conversation?.id || undefined} onClose={() => setMemoryOpen(false)} onOpenSource={onOpenSource} />}
     </div>
   )
 }

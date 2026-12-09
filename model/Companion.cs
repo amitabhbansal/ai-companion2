@@ -1,5 +1,6 @@
 public class Companion
 {
+    public long MemoryStateVersion { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public string UserId { get; set; } = string.Empty;
     public ApplicationUser User { get; set; } = null!;

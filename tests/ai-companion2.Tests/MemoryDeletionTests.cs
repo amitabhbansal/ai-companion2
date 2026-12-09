@@ -295,9 +295,11 @@ public class MemoryDeletionTests
             => (Options, _connection) = (options, connection);
         public static async Task<Fixture> SqliteAsync()
         {
-            var connection = new SqliteConnection("Data Source=:memory:");
+            // Each concurrent observer/worker needs its own connection. The open
+            // anchor only keeps this named in-memory database alive for the test.
+            var connection = new SqliteConnection($"Data Source=deletion-{Guid.NewGuid():N};Mode=Memory;Cache=Shared");
             await connection.OpenAsync();
-            return new Fixture(new DbContextOptionsBuilder<CompanionDbContext>().UseSqlite(connection).Options, connection);
+            return new Fixture(new DbContextOptionsBuilder<CompanionDbContext>().UseSqlite(connection.ConnectionString).Options, connection);
         }
         public static Task<Fixture> SqlServerAsync()
         {

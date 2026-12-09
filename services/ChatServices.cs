@@ -14,13 +14,16 @@ public class ChatServices : IChatServices
     private readonly int _recallLimit;
     private readonly int _searchTimeoutSeconds;
     private readonly string _collectionName;
+    private readonly IManagedMemoryContext? _managedMemory;
+    private readonly bool _managedEnabled;
     public ChatServices(
     IChatClient chatClient,
     CompanionDbContext db,
     ChatOptions chatOptions,
     ILogger<ChatServices> logger,
     IMessageMemorySearchService memorySearch,
-    IConfiguration configuration)
+    IConfiguration configuration,
+    IManagedMemoryContext? managedMemory = null)
     {
         _chatClient = chatClient;
         _db = db;
@@ -30,6 +33,8 @@ public class ChatServices : IChatServices
         _recallLimit = configuration.GetValue<int>("Memory:Retrieval:MaxResults", 3);
         _searchTimeoutSeconds = configuration.GetValue<int>("Memory:Retrieval:TimeoutSeconds", 10);
         _collectionName = configuration["Memory:CollectionName"] ?? "companion_messages_embeddinggemma_v1";
+        _managedMemory = managedMemory;
+        _managedEnabled = configuration.GetValue("Memory:Managed:Enabled", true);
     }
     // Both chat endpoints share ownership checks, user-message saving, and prompt preparation.
     private async Task<(Conversation Conversation, List<ChatMessage> Messages)> PrepareTurnAsync(
@@ -57,7 +62,8 @@ public class ChatServices : IChatServices
             {
                 UserId = userId,
                 CompanionId = companion.Id,
-                Companion = companion
+                Companion = companion,
+                UseCompanionMemory = request.UseCompanionMemory ?? true
             };
 
             _db.Conversations.Add(conversation);
@@ -71,6 +77,8 @@ public class ChatServices : IChatServices
                     c => c.Id == request.ConversationId && c.UserId == userId,
                     cancellationToken)
                 ?? throw new KeyNotFoundException("Conversation not found.");
+            if (request.UseCompanionMemory.HasValue)
+                conversation.UseCompanionMemory = request.UseCompanionMemory.Value;
         }
         
         // IDs help locate a request in traces; message text stays out of these tags.
@@ -83,7 +91,8 @@ public class ChatServices : IChatServices
         {
             ConversationId = conversationId,
             Role = "user",
-            Content = request.Message
+            Content = request.Message,
+            AllowCompanionMemory = conversation.UseCompanionMemory
         };
 
         // Add explicitly: these messages have IDs already, but they are new database rows.
@@ -94,6 +103,12 @@ public class ChatServices : IChatServices
             MessageId = userMessage.Id,
             Message = userMessage
         });
+        if (_managedEnabled)
+            _db.ManagedMemoryJobs.Add(new ManagedMemoryJob
+            {
+                CompanionId = conversation.CompanionId, SourceMessageId = userMessage.Id,
+                SourceMessage = userMessage
+            });
         // Record the submitted message even if model generation later fails.
         await _db.SaveChangesAsync(cancellationToken);
 
@@ -121,7 +136,13 @@ public class ChatServices : IChatServices
         IReadOnlyList<Guid> recalledIds = Array.Empty<Guid>();
 
         // Short conversations ke liye older-memory search skip karo.
-        if (recentMessages.Count == 19)
+        var hasStructuredConversationMemory = _managedMemory is not null && _managedEnabled &&
+            await _db.ManagedMemories.AnyAsync(m => m.UserId == userId &&
+                m.CompanionId == conversation.CompanionId && m.Scope == MemoryScopes.Conversation &&
+                m.ScopeId == conversationId && !m.IsDeleted && !m.IsSuppressed, cancellationToken);
+        // Legacy raw recall is a fallback. Do not mix obsolete source wording with
+        // an updated structured fact when this conversation already has managed memory.
+        if (recentMessages.Count == 19 && !hasStructuredConversationMemory)
         {
             using var searchTimeout =
                 CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -207,6 +228,21 @@ public class ChatServices : IChatServices
             Respond naturally and conversationally.
             """;
         messages.Insert(0, new ChatMessage(ChatRole.System, systemPrompt));
+        if (_managedMemory is not null && _managedEnabled)
+        {
+            try
+            {
+                var reference = await _managedMemory.GetContextAsync(request.Message, userId,
+                    conversation.CompanionId, conversationId, conversation.UseCompanionMemory, cancellationToken);
+                if (reference is not null)
+                    messages.Insert(1, new ChatMessage(ChatRole.User, reference));
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+            catch (Exception ex)
+            {
+                _logger.LogWarning("Managed memory unavailable. Failure type: {FailureType}.", ex.GetType().Name);
+            }
+        }
         return (conversation, messages);
     }
 
@@ -354,6 +390,7 @@ public class ChatServices : IChatServices
 
         return new ConversationResponse
         {
+            UseCompanionMemory = conversation.UseCompanionMemory,
             Id = conversation.Id,
             CompanionId = conversation.CompanionId,
             CompanionName = conversation.Companion.Name,
@@ -376,6 +413,8 @@ public class ChatServices : IChatServices
             .SingleOrDefaultAsync(c => c.Id == conversationId && c.UserId == userId)
             ?? throw new KeyNotFoundException("Conversation not found.");
 
+        var companion = await _db.Companions.SingleAsync(c => c.Id == conversation.CompanionId && c.UserId == userId);
+        await ManagedMemoryLifecycle.InvalidateAsync(_db, companion, [conversation.Id]);
         _db.QueueMemoryDeletion(conversation, _collectionName);
         _db.Conversations.Remove(conversation);
         await _db.SaveChangesAsync();

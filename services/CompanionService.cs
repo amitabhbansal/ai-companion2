@@ -97,6 +97,8 @@ public class CompanionService : ICompanionService
             .ToListAsync();
 
         // SQL Server cascades each conversation deletion to its messages.
+        await ManagedMemoryLifecycle.InvalidateAsync(_db, companion,
+            conversations.Select(c => c.Id).ToArray(), deleteCompanion: true);
         foreach (var conversation in conversations)
             _db.QueueMemoryDeletion(conversation, _collectionName);
         _db.Conversations.RemoveRange(conversations);

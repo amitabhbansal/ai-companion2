@@ -37,7 +37,8 @@ Endpoints:
 `docker compose down` stops/removes the Qdrant container while retaining its
 named volume. Adding `-v` deletes that volume and its data. Neither command manages
 the existing SQL container.
-The API does not yet store vectors in Qdrant; this file only prepares infrastructure.
+The API uses Qdrant for raw-message fallback and extracted conversation-memory search.
+See [the two-layer memory design](docs/two-layer-memory.md) for the current flows and limits.
 
 Backend terminal, in this directory:
 
@@ -65,6 +66,18 @@ API_PROXY_TARGET=http://localhost:5293 npm run dev
 See [frontend/README.md](frontend/README.md) for client checks and [frontend/API.md](frontend/API.md) for the API contract.
 The frontend normalizes backend string roles to its existing numeric UI representation.
 
+## Two-layer memory
+
+The background extractor creates separate conversation topic notes and a narrow companion
+profile. Only the profile crosses chats with the same companion. The Memories panel supports
+source inspection, edits and forgetting, with a per-chat profile toggle. Apply the additive
+`AddTwoLayerManagedMemory` migration before starting the updated API. Existing demo data is
+retained; historical turns are not automatically backfilled.
+
+See [architecture, consistency and privacy boundaries](docs/two-layer-memory.md),
+[live and automated evidence](docs/validation/two-layer-memory.md), and
+[remaining work](docs/memory-status.md).
+
 ## Verification
 
 ### Memory configuration
@@ -83,9 +96,13 @@ the app to apply changes.
   Each successful claim consumes an attempt, including attempts interrupted by shutdown.
   Once the last claim expires, an unfinished job becomes failed with `RetryLimitExceeded`
   rather than being indexed again. Active reservations are left alone.
+- `Managed`: separate collection, enabled flag, extraction context bounds, candidate/recall
+  limits, score threshold, search timeout, poll/claim/processing/retry settings.
+  Projection cleanup retries even when extraction is disabled.
 - Existing `Ollama` settings provide endpoint, chat model,
   embedding model and optional `Think`. Generation, point metadata and model filters
-  now use the same configured embedding-model name.
+  now use the same configured embedding-model name. `Ollama:MemoryModel` can optionally
+  select a separate extraction model; otherwise it uses the chat model.
 
 For deployments, environment variables override JSON defaults, for example
 `Memory__Indexing__MaxAttempts=8` or `Memory__Retrieval__MaxResults=2`.
@@ -132,3 +149,25 @@ Dependency audit warnings remain in the inherited frontend and backend packages;
 ## Monitoring
 
 See [Monitoring/README.md](Monitoring/README.md) for the local Aspire dashboard, OpenTelemetry configuration, and how to inspect requests/model calls.
+
+## Illustrated architecture guide
+
+The updated guide covers the whole application and the two-layer memory feature with
+worked examples, SQL/Qdrant data diagrams and 128 questions plus follow-up answers.
+See `output/pdf/AI-Companion-2-Complete-Architecture-and-Memory-Guide.pdf`.
+The earlier PDF is retained. To regenerate on this Mac (Arial fonts installed):
+
+```bash
+uv run --with reportlab --with pymupdf --with pillow python scripts/build_architecture_guide.py
+```
+
+The reviewed question source is `docs/interview-bank.json`. Verification results in the
+book describe this checked snapshot; update those results before publishing a future edition.
+For all xUnit tests, supply `COMPANION_TEST_SQLSERVER_CONNECTION_STRING` privately to a
+SQL Server login allowed to create/drop temporary test databases, then run:
+
+```bash
+dotnet test tests/ai-companion2.Tests --no-restore --disable-build-servers
+```
+
+The SQL tests use isolated generated database names and do not recreate the configured app DB.

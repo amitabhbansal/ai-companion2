@@ -64,3 +64,25 @@ Authentication: Yes. Body: identical to `/api/chat`. Response: `200 text/event-s
 
 ### GET `/health`
 Authentication: No. Body: none. Response: `200 { "status":"Healthy" }`. Health check. Example: `curl http://localhost:5290/health`.
+## Extracted memory controls
+
+Normal and streaming chat bodies accept optional `useCompanionMemory` (boolean).
+It is saved on the conversation and applies to this submitted turn. New chats default true;
+existing migrated chats default false. False disables profile reading/promotion for that turn,
+while conversation notes and transcript persistence continue. The history response includes
+`useCompanionMemory`. The history-view message list is otherwise unchanged.
+
+All following routes require bearer authentication and companion ownership:
+
+- `GET /api/companions/{companionId}/memories?conversationId={id}`: profile plus the
+  requested owned chat's notes. Omit conversationId for profile only. Returns an array of
+  `{id, scope, category, text, version, updatedAt, sources:[{conversationId,messageId}]}`.
+- `PUT /api/companions/{companionId}/memories/{memoryId}`: `{text,version}`, text 1-500
+  characters, version >=1. Returns the updated memory. A manual correction is independent
+  of old chat sources. Stale version returns 409; missing/foreign record returns 404.
+- `DELETE /api/companions/{companionId}/memories/{memoryId}?version={observedVersion}`:
+  204 after SQL suppression and durable vector-deletion enqueue; physical index cleanup
+  is asynchronous. Same 409/404 semantics. Source chats are retained.
+
+Forgetting blocks the exact saved topic key, not all possible semantic paraphrases. Source
+chat deletion invalidates derived revisions and can remove/roll back profile contributions.

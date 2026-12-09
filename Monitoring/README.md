@@ -75,3 +75,15 @@ docker compose -f compose.monitoring.yaml stop
 ```
 
 Source references: [OpenTelemetry .NET exporters](https://opentelemetry.io/docs/languages/dotnet/exporters/), [Aspire standalone dashboard](https://aspire.dev/dashboard/standalone/).
+
+## Two-layer memory worker
+
+The `AICompanion2.Memory` meter also exports:
+
+- `companion.memory.managed.completed`: committed job completions, with `kind=extract|index`.
+- `companion.memory.managed.attempt_failures`: guarded failure transitions, same bounded label.
+- `companion.memory.managed.pending`: unfinished nonterminal jobs (including locked/future retry jobs).
+
+The profile is read from SQL and conversation notes are searched in the separate managed
+collection. These counters do not measure extraction factual accuracy. Backlog age, model
+quality metrics, alerts and a dedicated extraction-duration histogram remain future work.

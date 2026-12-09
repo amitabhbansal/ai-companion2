@@ -1,4 +1,4 @@
-import type { AccessTokenResponse, ChatRequest, Companion, Conversation, ConversationListItem, CreateCompanionRequest, Credentials, Message } from '../types/api'
+import type { AccessTokenResponse, ChatRequest, Companion, Conversation, ConversationListItem, CreateCompanionRequest, Credentials, Message, Memory } from '../types/api'
 import { getSession, sessionFrom, setSession } from './session'
 
 const baseUrl = import.meta.env.VITE_API_URL ?? ''
@@ -183,5 +183,8 @@ export const api = {
   getConversations: () => request<ConversationListItem[]>('/api/chat/conversations'),
   getConversation: (id: string) => request<StoredConversation>(`/api/chat/conversations/${id}`).then(normalizeConversation),
   deleteConversation: (id: string) => request<void>(`/api/chat/conversations/${id}`, { method: 'DELETE' }),
+  getMemories: (companionId: string, conversationId?: string) => request<Memory[]>(`/api/companions/${companionId}/memories${conversationId ? `?conversationId=${conversationId}` : ''}`),
+  editMemory: (companionId: string, memory: Memory, text: string) => request<Memory>(`/api/companions/${companionId}/memories/${memory.id}`, { method: 'PUT', body: JSON.stringify({ text, version: memory.version }) }),
+  forgetMemory: (companionId: string, memory: Memory) => request<void>(`/api/companions/${companionId}/memories/${memory.id}?version=${memory.version}`, { method: 'DELETE' }),
   chatStream,
 }

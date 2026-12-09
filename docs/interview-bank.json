@@ -1,0 +1,898 @@
+[
+  {
+    "number": 1,
+    "question": "Give me a 60-second overview of AI Companion 2.",
+    "answer": "AI Companion 2 lets a signed-in user create companions and chat normally or through streaming. SQL stores authoritative history and durable work. Qdrant retrieves derived vectors. The new worker extracts separate conversation topics and a narrow companion profile. Only that profile crosses chats with the same companion.",
+    "followup": "What is your strongest engineering contribution?",
+    "followupAnswer": "Coordinating SQL and a derived vector index through durable jobs, guarded attempts, version checks and deletion semantics, with tests rather than only a chatbot demo."
+  },
+  {
+    "number": 2,
+    "question": "Explain the memory design in about two minutes.",
+    "answer": "There are three context sources: recent transcript, extracted conversation notes and companion profile. Each new user turn schedules extraction. The LLM proposes grounded topic changes; SQL validates and versions them. Up to three relevant current-conversation notes and five profile categories become an optional reference block. Recent 19 plus current remains unchanged.",
+    "followup": "Does every old chat detail cross sessions?",
+    "followupAnswer": "No. Only five allowed profile categories can cross chats for the same companion. Dates, events and project details remain conversation scoped."
+  },
+  {
+    "number": 3,
+    "question": "What concrete problem did you improve?",
+    "answer": "The first improvement moved Take(19) into SQL before materialization. Raw semantic recall added selected older turns. The new improvement stores concise topic notes that can combine user evidence and update a fact, instead of relying only on an isolated old message.",
+    "followup": "Did you measure a production speedup?",
+    "followupAnswer": "No. Query bounds and correctness are demonstrated; production load, latency and throughput have not been established."
+  },
+  {
+    "number": 4,
+    "question": "How do you describe the current maturity honestly?",
+    "answer": "This is a portfolio milestone using production-oriented patterns: authentication, ownership, SQL outboxes, retries, reservations, source-aware deletion and telemetry. It has automated and live validation. Load testing, fault injection, complete token budgets and deployment hardening remain.",
+    "followup": "How did you use AI?",
+    "followupAnswer": "As a coding and explanation partner. I should still explain and review every boundary; I do not claim independent invention or production traffic."
+  },
+  {
+    "number": 5,
+    "question": "Walk through the system components.",
+    "answer": "React calls authenticated API controllers. ChatServices prepares context and calls IChatClient. EF Core persists SQL state. Ollama supplies chat/extraction and embeddings. Two hosted workers maintain raw and managed memory in Qdrant. OpenTelemetry exports operational signals.",
+    "followup": "Are these microservices?",
+    "followupAnswer": "The API and workers share one host. External databases/model server are dependencies; logical layers are not independently deployed microservices."
+  },
+  {
+    "number": 6,
+    "question": "Why keep both SQL Server and Qdrant?",
+    "answer": "SQL provides relational ownership, transactions, transcript history, memory revisions and durable jobs. Qdrant provides vector similarity candidates. Text and permissions are rechecked in SQL before use. A single database with suitable vector features could reduce operational complexity.",
+    "followup": "Why choose Qdrant?",
+    "followupAnswer": "To learn the vector-search boundary and cross-store consistency. Two stores are an educational trade-off, not a universal requirement."
+  },
+  {
+    "number": 7,
+    "question": "Where is the business logic?",
+    "answer": "Controllers translate HTTP and claims. ChatServices handles turns. Memory extraction, vector search, projection processing, lifecycle invalidation and management each have focused services. DbContext maps relations and queues durable projection/cleanup instructions.",
+    "followup": "Why no repository around every DbSet?",
+    "followupAnswer": "EF already supplies query and unit-of-work behaviour. Another layer should earn its complexity through a useful boundary."
+  },
+  {
+    "number": 8,
+    "question": "How is dependency injection configured?",
+    "answer": "DbContext and processors are scoped. Network clients and managed vector service are singleton. Hosted workers are host-lifetime services and create fresh async scopes. A singleton client does not determine which user's data a query may access.",
+    "followup": "Does singleton mix users?",
+    "followupAnswer": "No. Object lifetime and authorization are separate. Filters and SQL ownership checks isolate users and companions."
+  },
+  {
+    "number": 9,
+    "question": "What is actually saved in a Qdrant production point?",
+    "answer": "Raw points use message IDs and contain user/conversation/role/time/model metadata. Managed points use memory IDs and contain user/companion/scope/scopeId/category/version/model. Both store a vector, with text loaded from SQL. Default vectors are 768-dimensional Cosine.",
+    "followup": "Is a collection a table?",
+    "followupAnswer": "A rough analogy only: it holds points with vector configuration and payloads, not SQL rows and relational constraints."
+  },
+  {
+    "number": 10,
+    "question": "How do registration and login work?",
+    "answer": "ASP.NET Core Identity endpoints create accounts and issue protected bearer/refresh tokens. Identity uses EF-backed SQL tables. The app does not implement a custom JWT issuer. Controllers use the authenticated NameIdentifier claim to scope operations.",
+    "followup": "Are password-reset emails fully configured?",
+    "followupAnswer": "Mapped Identity endpoints do not prove email delivery. A real email sender and deployment flow must be configured and tested separately."
+  },
+  {
+    "number": 11,
+    "question": "How is ownership enforced?",
+    "answer": "Every application lookup includes the current user, with companion/conversation constraints as needed. Qdrant filters candidate scope, then SQL checks ownership, active state and version. An untrusted ID is not proof of access.",
+    "followup": "Why check twice?",
+    "followupAnswer": "The vector index can be stale or return bad candidates. SQL remains the authoritative permission and existence boundary."
+  },
+  {
+    "number": 12,
+    "question": "What are the main API routes?",
+    "answer": "Companion routes support CRUD; chat routes support normal POST, streaming POST, list/history and deletion. New memory routes list scoped notes, PUT a versioned correction and DELETE a versioned saved memory. Health and Identity routes are separate.",
+    "followup": "Why not expose Qdrant directly?",
+    "followupAnswer": "Clients should not choose arbitrary vector filters or bypass SQL authorization. The API enforces the application boundary."
+  },
+  {
+    "number": 13,
+    "question": "How are invalid requests and missing records handled?",
+    "answer": "Annotations reject invalid request shapes with 400. Missing or foreign-owned application records return 404. Stale memory versions return 409. Streaming setup errors can set HTTP status; after output begins, an error SSE frame is used.",
+    "followup": "Why 404 for a foreign record?",
+    "followupAnswer": "It avoids confirming another user's record exists while enforcing the same ownership rule."
+  },
+  {
+    "number": 14,
+    "question": "Where does the browser keep authentication state?",
+    "answer": "The frontend stores access/refresh session data in localStorage, refreshes on 401 and shares one concurrent refresh operation. This is a simple portfolio implementation with XSS exposure; a hardened deployment may prefer an appropriate secure cookie/BFF design.",
+    "followup": "Does localStorage encrypt tokens?",
+    "followupAnswer": "No. Application scripts can access it, so preventing XSS and considering a safer deployment auth design matter."
+  },
+  {
+    "number": 15,
+    "question": "Describe the data model.",
+    "answer": "Users own companions and conversations; conversations own messages. Raw jobs reference messages. New memory roots hold current scoped text, revisions hold versions, sources link evidence, and managed jobs carry extraction/projection work. Cleanup/tombstone records deliberately survive source deletion.",
+    "followup": "Is Qdrant the only memory store?",
+    "followupAnswer": "No. SQL holds current notes, source dependencies, revisions and policy. Qdrant is a rebuildable derived search index."
+  },
+  {
+    "number": 16,
+    "question": "Does loading a Conversation automatically load all messages?",
+    "answer": "A navigation property does not by itself load messages. Explicit Include or a projection/query determines what is loaded here. The model path queries only the needed recent messages; the history-view endpoint deliberately includes the full transcript.",
+    "followup": "Could lazy loading change that?",
+    "followupAnswer": "Yes if enabled and configured; it is not a reason to assume every navigation in this project is automatically materialized."
+  },
+  {
+    "number": 17,
+    "question": "Why must Take happen before ToListAsync?",
+    "answer": "Take before ToListAsync is translated into a database row bound. Taking after materialization transfers and constructs the full result first. Filtering, newest-first ordering and Take(19) remain query operators until execution.",
+    "followup": "Is total database work always 19 rows?",
+    "followupAnswer": "No. Recall, metadata, profile and memory queries are additional bounded work. The history endpoint is a separate full-history read."
+  },
+  {
+    "number": 18,
+    "question": "What does SaveChanges make atomic?",
+    "answer": "One SaveChanges makes its SQL changes atomic using EF's transaction behaviour. A new user message and its raw/extraction jobs commit together. An extraction apply uses an explicit transaction for state gate, notes/revisions, projection enqueue and acknowledgement. Qdrant is outside SQL atomicity.",
+    "followup": "Is it a distributed transaction?",
+    "followupAnswer": "No. Eventual consistency and idempotent writes bridge the external store."
+  },
+  {
+    "number": 19,
+    "question": "Why use ExecuteUpdateAsync for claims?",
+    "answer": "ExecuteUpdate applies the claim predicate and updates the token, expiry and attempt count in one SQL command. The affected row count decides ownership. Loading a row then setting fields in memory would allow two workers to believe they claimed it.",
+    "followup": "Does ExecuteUpdate update tracked objects?",
+    "followupAnswer": "No. Use fresh reads or carefully clear tracking; a tracked snapshot can remain stale."
+  },
+  {
+    "number": 20,
+    "question": "Which indexes exist and what do they help?",
+    "answer": "There are unique message-job and memory-topic/version constraints, filtered pending-job indexes, and source-conversation lookup indexes. They support duplicate prevention and due-work/source-deletion queries. Index usefulness should ultimately be checked against execution plans and load.",
+    "followup": "Is a SQL index an embedding?",
+    "followupAnswer": "No. A SQL index organizes table access paths. An embedding is a numerical representation used for semantic similarity."
+  },
+  {
+    "number": 21,
+    "question": "Why restrict companion-to-conversation cascade?",
+    "answer": "SQL Server can reject multiple cascade paths from user/companion relations. The conversation-to-companion relationship is restrictive; CompanionService explicitly queues cleanup and deletes children in one SQL save before deleting the companion.",
+    "followup": "Why not delete children in separate requests?",
+    "followupAnswer": "That could leave partial deletion and lose durable cleanup instructions when a later operation fails."
+  },
+  {
+    "number": 22,
+    "question": "What exactly does the 20-message limit mean?",
+    "answer": "The recent transcript budget is 19 previous non-system turns plus one current user turn. Persona is separate. Managed memory adds one optional reference message; raw fallback can add up to three older messages. Twenty is not the entire final prompt count.",
+    "followup": "What is the managed default count?",
+    "followupAnswer": "At most 22 messages: persona, optional reference, 19 previous and current. Raw fallback plus a profile block can reach 25."
+  },
+  {
+    "number": 23,
+    "question": "How is current-turn duplication prevented?",
+    "answer": "The current user turn is saved first, excluded by its ID from the previous-message query and appended exactly once. Persona is reconstructed once from current companion settings. Both chat routes share PrepareTurnAsync.",
+    "followup": "Could its fact also appear in background memory?",
+    "followupAnswer": "Yes, a worker may finish quickly. That is semantic overlap in reference notes, not duplicate transcript insertion; async completion timing is not fixed."
+  },
+  {
+    "number": 24,
+    "question": "Why order by both CreatedAt and Id?",
+    "answer": "CreatedAt can tie. Id supplies deterministic selection in SQL. Reverse the SQL newest-first result to present it chronologically. Re-sorting GUIDs in C# can change SQL Server's tie order because its uniqueidentifier ordering differs.",
+    "followup": "Which GUID pair proves that?",
+    "followupAnswer": "00000001-0000-0000-0000-000000000000 sorts before 00000000-0000-0000-0000-000000000001 in the tested SQL Server order."
+  },
+  {
+    "number": 25,
+    "question": "How did you test timestamp ties?",
+    "answer": "A real SQL Server test seeds timestamp ties using that GUID pair and checks exact model-input order. A second new SQL test checks extraction context ordering. InMemory/SQLite cannot establish SQL Server GUID behaviour.",
+    "followup": "Why synthetic data?",
+    "followupAnswer": "It makes the expected sequence deterministic, without private chats or a probabilistic real LLM in the regression."
+  },
+  {
+    "number": 26,
+    "question": "Did you change the history-view endpoint too?",
+    "answer": "The full transcript endpoint remains a history-view read. Its message ordering/loading behaviour was not replaced by the model's recent window. It now also exposes the saved profile-use flag so the UI can restore that choice.",
+    "followup": "Why separate those reads?",
+    "followupAnswer": "A human opening history and a model needing bounded context have different requirements."
+  },
+  {
+    "number": 27,
+    "question": "What is an embedding?",
+    "answer": "An embedding maps text to a numerical vector so semantically related texts can be near each other. It is not readable summary text and does not change model weights. We use embeddinggemma with 768 numbers per text in this setup.",
+    "followup": "Is 0.60 a 60-percent probability?",
+    "followupAnswer": "No. A similarity score is a ranking measure whose meaning depends on model, metric and corpus."
+  },
+  {
+    "number": 28,
+    "question": "What similarity configuration is used?",
+    "answer": "The collections use Cosine distance/similarity with a compatible fixed dimension. Managed recall applies a configurable score threshold and then SQL validity/version checks. Matching dimension alone does not make vectors from different embedding models comparable.",
+    "followup": "Can I mix models with equal dimensions?",
+    "followupAnswer": "Avoid it. Use compatible model metadata and a new collection/rebuild strategy when changing the representation."
+  },
+  {
+    "number": 29,
+    "question": "Why embed messages in the background?",
+    "answer": "Message/structured-note embedding and extraction are durable background work, so the request does not synchronously wait for each stored vector. Query embedding still happens when semantic recall runs. Shared local model/GPU resources can still cause contention.",
+    "followup": "Is asynchronous work free?",
+    "followupAnswer": "No. It shifts scheduling and failure handling; it does not remove compute, latency or capacity cost."
+  },
+  {
+    "number": 30,
+    "question": "Why generate the current query embedding separately from stored message embedding?",
+    "answer": "The current query may be phrased or rewritten differently from a stored factual note. Retrieval embeds the search query; indexing embeds the actual stored text later. We keep those responsibilities separate rather than assuming one vector always serves both purposes.",
+    "followup": "Could identical text reuse a vector?",
+    "followupAnswer": "A compatible cache could, but it is not implemented or required for correctness here."
+  },
+  {
+    "number": 31,
+    "question": "Why use message GUID as the Qdrant point ID?",
+    "answer": "A stable message ID makes repeated raw upserts replace the same point. Managed points use stable memory IDs because text changes across versions. SQL version matching prevents using a vector from an older projection.",
+    "followup": "Is stable ID enough for all races?",
+    "followupAnswer": "No. Current-state writes and SQL transaction/ownership guards also matter when edits and deletion race with indexing."
+  },
+  {
+    "number": 32,
+    "question": "What happens if the embedding model changes?",
+    "answer": "Create a compatible collection and rebuild derived vectors using the selected model. Keep SQL authoritative, coordinate dimension/model/config changes and retire old indexes deliberately. Configuration does not resize an existing collection.",
+    "followup": "Is historical backfill automatic?",
+    "followupAnswer": "No. The current feature migrates schema and processes new turns; automatic extraction of old transcripts is deliberately omitted."
+  },
+  {
+    "number": 33,
+    "question": "Explain the complete retrieval path.",
+    "answer": "Read the enabled companion profile directly from SQL. For current-conversation notes, embed query, search owner/companion/conversation/model-filtered vectors, rehydrate SQL and match versions/active state, then take up to three. If no active conversation notes exist, the legacy raw fallback may run for a full recent window.",
+    "followup": "Can profile retrieval return old events?",
+    "followupAnswer": "The profile is restricted to five categories, but classification still needs evaluation. Event notes are never searched across conversations."
+  },
+  {
+    "number": 34,
+    "question": "How do you prevent recent content being duplicated?",
+    "answer": "Raw search excludes current/recent IDs and SQL rechecks the older boundary. Managed notes are separate derived references, not original transcript rows; they may overlap recent content. We keep transcript turns once but do not claim perfect semantic deduplication.",
+    "followup": "Would you remove all overlap?",
+    "followupAnswer": "Only after measuring usefulness. Deduplicating meaning is different from deduplicating row IDs."
+  },
+  {
+    "number": 35,
+    "question": "What does the older-message boundary do?",
+    "answer": "For raw fallback, recalled source rows must be older than the oldest selected recent row, including a SQL-GUID tie comparison. Managed notes instead use scope, active state, score and matching projection version; they are not restricted to old transcript timestamps.",
+    "followup": "Why allow recent facts as notes?",
+    "followupAnswer": "A compact current note can be useful, although it can duplicate meaning already in recent messages."
+  },
+  {
+    "number": 36,
+    "question": "Do you pass recalled messages in relevance order?",
+    "answer": "Raw recalled turns are chronological before recent history. Managed notes are selected by semantic rank and placed as reference data after the persona, alongside the profile. They are not replayed as invented historical user turns.",
+    "followup": "Could rank ordering change chronology?",
+    "followupAnswer": "For structured notes chronology is represented by current versions and source stamps; the actual transcript remains chronological."
+  },
+  {
+    "number": 37,
+    "question": "What happens if retrieval is slow or unavailable?",
+    "answer": "Raw search failure leaves recent history. Managed search failure leaves recent history and any enabled SQL profile. If active structured notes exist, raw recall is bypassed to avoid mixing old wording with updated facts, even when managed vector search fails.",
+    "followup": "Will the request fail on Qdrant outage?",
+    "followupAnswer": "It should degrade through these guarded recall failures; initial SQL saves and model availability remain separate dependencies."
+  },
+  {
+    "number": 38,
+    "question": "Is this RAG, fine-tuning or permanent model memory?",
+    "answer": "This is retrieval-augmented context: persisted external information is read into a request. It does not fine-tune model weights or prove permanent native model memory. Persistence comes from SQL/Qdrant and durable processing.",
+    "followup": "Does a restart erase memory?",
+    "followupAnswer": "Not if the stores and their data persist. Recreating a container without appropriate persistence can still lose data."
+  },
+  {
+    "number": 39,
+    "question": "How would you enhance retrieval later?",
+    "answer": "The implemented enhancement is topic-based extraction plus a narrow companion profile. Future improvements could evaluate summaries, hybrid retrieval, reranking or query rewriting against a quality set. They are not automatically better without measurement.",
+    "followup": "What would you measure?",
+    "followupAnswer": "Fact correctness, scope leakage, correction handling, recall usefulness, latency and token cost on reproducible scenarios."
+  },
+  {
+    "number": 40,
+    "question": "What is BackgroundService?",
+    "answer": "BackgroundService is an abstract base class implementing IHostedService. Override ExecuteAsync for the long-running asynchronous loop, register AddHostedService, and honor the stopping token. It runs inside this API host rather than as a separate deployment.",
+    "followup": "Is it an interface or a dedicated thread?",
+    "followupAnswer": "Neither. It is a base class; async operations do not imply one permanent dedicated thread per service."
+  },
+  {
+    "number": 41,
+    "question": "Why inject IServiceScopeFactory?",
+    "answer": "A hosted service lives for the host lifetime, while DbContext is scoped and not safe for concurrent use. IServiceScopeFactory creates an async scope per unit/cycle so the worker resolves fresh scoped services and disposes them reliably.",
+    "followup": "Is the name IServiceFactory?",
+    "followupAnswer": "The interface used here is IServiceScopeFactory. It creates DI scopes, not arbitrary business jobs."
+  },
+  {
+    "number": 42,
+    "question": "What does one worker cycle do?",
+    "answer": "The raw worker prioritizes durable cleanup, then indexing. The managed worker prioritizes projection/deletion, then extraction. Both identify due unlocked work, claim conditionally, process under timeout and acknowledge or reschedule. Idle/lost-claim/error paths pause; due work drains sequentially.",
+    "followup": "Do you process a batch in parallel?",
+    "followupAnswer": "No. These are sequential loops. Multiple host replicas require the same claim protections and capacity evaluation."
+  },
+  {
+    "number": 43,
+    "question": "Why use Task.Delay with a token?",
+    "answer": "Task.Delay avoids a busy polling loop and accepts stoppingToken so shutdown interrupts the wait promptly. Successful due work drains without waiting the full idle poll interval after each job.",
+    "followup": "Why not Thread.Sleep?",
+    "followupAnswer": "It blocks a thread and does not naturally participate in the async cancellation flow."
+  },
+  {
+    "number": 44,
+    "question": "What is the difference between stop cancellation and processing timeout?",
+    "answer": "Host cancellation means stop processing for shutdown and leave unfinished durable work reclaimable. A per-attempt timeout bounds external work while the host continues; the owning attempt can schedule retry if its reservation is still valid.",
+    "followup": "Must timeout be shorter than the reservation?",
+    "followupAnswer": "Yes. Startup validates that relationship; a timed-out old attempt must not write completion after its ownership expires."
+  },
+  {
+    "number": 45,
+    "question": "What problem does the SQL outbox solve?",
+    "answer": "The outbox records a durable instruction in the same SQL commit as the source state. A crash after SQL save cannot silently lose an in-memory queue item. A worker retries external projection until completion policy is satisfied.",
+    "followup": "Does the outbox make SQL and Qdrant atomic?",
+    "followupAnswer": "No. It provides recoverable eventual work across the nontransactional boundary."
+  },
+  {
+    "number": 46,
+    "question": "What if SQL save fails?",
+    "answer": "If the source SaveChanges fails, its jobs fail in that SQL transaction too. Workers do not receive a committed job for a source that did not commit. A failed chat generation after a successful save is a different case: the submitted user turn remains.",
+    "followup": "Why retain a failed turn?",
+    "followupAnswer": "The user did submit it. Generation and source persistence have separate success boundaries."
+  },
+  {
+    "number": 47,
+    "question": "What if SQL succeeds but Qdrant fails?",
+    "answer": "The committed SQL job remains pending or scheduled for retry. Chat can continue with recent SQL history and available profile. A later attempt can index the same stable memory/message ID.",
+    "followup": "What if the dependency stays down?",
+    "followupAnswer": "Extraction can become terminal after the cap; projection cleanup remains retryable and needs operational monitoring."
+  },
+  {
+    "number": 48,
+    "question": "What if Qdrant succeeds but SQL completion fails?",
+    "answer": "The external write may already have happened. The retry writes the same stable point, using current SQL state for managed memory, so duplicate attempts do not create duplicate points. Completion still requires the unexpired owner token.",
+    "followup": "Is that exactly once?",
+    "followupAnswer": "No. Attempts are at least once; effects are designed to be idempotent."
+  },
+  {
+    "number": 49,
+    "question": "Which messages receive jobs?",
+    "answer": "Raw jobs cover submitted user turns and nonblank complete assistant replies. Interrupted assistant text is saved without an assistant raw job. Managed extraction is triggered by user turns only; assistant context is not factual evidence. Accepted memory changes enqueue vector projection jobs.",
+    "followup": "Can assistant suggestions become user preferences automatically?",
+    "followupAnswer": "They should not: server evidence must reference user messages. Interpretation of user agreement still needs model quality checks."
+  },
+  {
+    "number": 50,
+    "question": "How does a worker claim a job safely?",
+    "answer": "Select a due candidate, then UPDATE with unfinished state, eligible schedule, expired/no reservation, observed attempt count and cap where applicable. Set a fresh token/expiry and increment Attempts atomically. Only one affected row grants ownership.",
+    "followup": "Why still guard completion?",
+    "followupAnswer": "An external operation can outlive the reservation or another worker can replace the owner before completion."
+  },
+  {
+    "number": 51,
+    "question": "What are LockedBy and LockedUntil?",
+    "answer": "LockedBy identifies this processing attempt with a random token; it is not a login/user ID. LockedUntil is a temporary reservation expiry used for crash recovery. A new claim gets a new token.",
+    "followup": "Is it called LoggedBy?",
+    "followupAnswer": "No. LockedBy expresses ownership of work; logged usually describes audit history and would be misleading."
+  },
+  {
+    "number": 52,
+    "question": "How do you prevent a stale worker from completing a newer attempt?",
+    "answer": "Completion/failure updates match job ID, LockedBy token, unexpired LockedUntil and unfinished state. A stale worker cannot acknowledge or overwrite a replacement owner's scheduling/error state. Managed apply and acknowledgement share the SQL transaction.",
+    "followup": "Can a stale external write still occur?",
+    "followupAnswer": "External writes need additional ordering/current-state design; the SQL owner predicate alone does not undo an external side effect."
+  },
+  {
+    "number": 53,
+    "question": "Why also match Attempts == selected Attempts?",
+    "answer": "Two workers can select the same row before either claims it. Matching the selected Attempts ensures a loser cannot consume another attempt using the stale candidate, even if other conditions later change. It also helps enforce final-attempt limits atomically.",
+    "followup": "Why not just check CompletedAt?",
+    "followupAnswer": "An unfinished row can already be reserved or have consumed its last allowed claim."
+  },
+  {
+    "number": 54,
+    "question": "Is the lock a SQL row lock or a lease?",
+    "answer": "LockedBy/LockedUntil implement a logical lease stored in columns; no SQL transaction stays open merely while selecting and reserving a candidate. Projection processing separately holds a real read transaction to coordinate edits/deletion with external writes.",
+    "followup": "Why distinguish them?",
+    "followupAnswer": "A lease supports recovery across time; database locks enforce isolation while a transaction is open. Their guarantees differ."
+  },
+  {
+    "number": 55,
+    "question": "What is the retry policy?",
+    "answer": "Raw indexing/extraction default to five claims. Managed extraction uses a 120-second processing timeout, 180-second reservation, three-second idle poll, exponential 10/20/40/80-second retry delays capped at 300. Projection/cleanup retries without the extraction cap.",
+    "followup": "Is jitter implemented?",
+    "followupAnswer": "No. Error classification, jitter and controlled replay are listed as operational improvements."
+  },
+  {
+    "number": 56,
+    "question": "What happens on a crash after claiming the fifth attempt?",
+    "answer": "After the final claim expires, the sweep marks an unfinished exhausted extraction/raw-index job failed with RetryLimitExceeded and clears its reservation. An actively reserved final attempt is not prematurely retired.",
+    "followup": "Does that prove forced-kill recovery?",
+    "followupAnswer": "It proves the tested state transitions. It is not a complete real-process-kill or infrastructure fault campaign."
+  },
+  {
+    "number": 57,
+    "question": "What if an abandoned job is below the cap?",
+    "answer": "Once an unfinished lower-attempt reservation expires, another worker can claim it using a new token and consume the next attempt. Durable SQL state survives application restarts if the database persists.",
+    "followup": "Could two workers both resume it?",
+    "followupAnswer": "They may both select, but the conditional claim allows one owner for that observed state."
+  },
+  {
+    "number": 58,
+    "question": "How do you handle shutdown safely?",
+    "answer": "Pass the host token through reads, model calls, delays and writes. On host cancellation, unfinished work is left for expiry/reclaim rather than being falsely completed. Dispose scopes and transactions; graceful shutdown cannot guarantee every external operation completes.",
+    "followup": "What about partial streaming text?",
+    "followupAnswer": "The chat path separately persists text already generated with CancellationToken.None so a request disconnect does not discard it."
+  },
+  {
+    "number": 59,
+    "question": "Why are all exceptions not automatically retried forever?",
+    "answer": "Some failures are persistent: bad model JSON, invalid evidence or incompatible configuration. Infinite extraction retry would waste model work. Projection deletion is different: losing cleanup permanently can retain stale private data, so it retries with capped delay.",
+    "followup": "Can all errors be classified today?",
+    "followupAnswer": "No. The present code stores sanitized exception types; richer transient/permanent handling remains."
+  },
+  {
+    "number": 60,
+    "question": "How would you improve retries at scale?",
+    "answer": "Add measured concurrency limits, separate model capacity, jitter, safe dead-letter inspection/replay, retention and backlog-age alerts. Preserve leases, version guards and idempotency. Move workers to a separate host only when deployment/capacity needs justify it.",
+    "followup": "Would you add a message broker immediately?",
+    "followupAnswer": "Not for the portfolio milestone alone. SQL durable jobs are sufficient for this demonstrated scope."
+  },
+  {
+    "number": 61,
+    "question": "How does conversation deletion remove vector memory?",
+    "answer": "The same SQL save deletes the source chat, queues raw owner/conversation cleanup and invalidates managed revisions derived from it. Managed projections are tombstoned or rolled back and enqueue vector updates/deletes. The worker later removes/replaces external points.",
+    "followup": "Does the HTTP response mean every vector is physically gone?",
+    "followupAnswer": "No. SQL recall validity changes immediately at commit; physical vector cleanup is eventual."
+  },
+  {
+    "number": 62,
+    "question": "How does companion deletion work?",
+    "answer": "Find the owned companion and its chats. Invalidate all its managed memories, queue raw cleanup per conversation, delete the child chats and then the companion in one SQL save. Durable jobs/tombstones survive those source records.",
+    "followup": "Can another companion lose its profile?",
+    "followupAnswer": "Ownership and companion scoping prevent that; cleanup targets only the deleted companion's records/chats."
+  },
+  {
+    "number": 63,
+    "question": "How do you handle delete racing with indexing?",
+    "answer": "Indexing/projection reads the authoritative source under a SQL transaction and holds its read locks through the external write and acknowledgement. Deletion waits, then commits invalidation plus cleanup. A later managed job always writes current SQL state.",
+    "followup": "What does this cost?",
+    "followupAnswer": "Longer transactions and potentially longer delete/edit requests, with deadlock/timeout risks requiring load/fault evaluation."
+  },
+  {
+    "number": 64,
+    "question": "Why does cleanup not have the same five-attempt cap?",
+    "answer": "A bounded extraction failure can be inspected later, but permanently abandoning vector deletion risks retaining stale index data. Cleanup/projection retries indefinitely with a capped delay. SQL checks exclude invalid/deleted state while that work waits.",
+    "followup": "What operational control is missing?",
+    "followupAnswer": "Repeated failures and old backlog need alerts/inspection; retry alone is not an operations strategy."
+  },
+  {
+    "number": 65,
+    "question": "Can deleted text still be recalled before vector cleanup finishes?",
+    "answer": "Raw recall rehydrates only existing authorized source rows. Managed recall requires current active SQL projections and matching vector versions. A stale/deleted vector therefore cannot alone supply text after SQL deletion. Retained transcripts are different from a forgotten saved note.",
+    "followup": "Does Forget erase a transcript?",
+    "followupAnswer": "No. Delete its source chat to remove transcript/raw recall too; tombstone metadata and backups still need a retention policy."
+  },
+  {
+    "number": 66,
+    "question": "What do the deletion tests prove?",
+    "answer": "Existing real SQL tests cover raw indexing versus conversation/companion deletion. New SQL tests cover managed projection versus source deletion. Synthetic tests cover source invalidation, manual assertions, profile rollback, tombstone enqueue, version/ownership and stale-claim rejection.",
+    "followup": "What do they not prove?",
+    "followupAnswer": "All process-kill, ambiguous external write, network partition and sustained-load behaviours; those remain explicit limits."
+  },
+  {
+    "number": 67,
+    "question": "Why SSE instead of WebSockets?",
+    "answer": "SSE fits one-way server-to-client generated-text updates over HTTP. The client submits a normal request and consumes named frames until done. WebSockets would be useful for richer bidirectional interaction, but are not needed for this response flow.",
+    "followup": "Can fetch stream a POST?",
+    "followupAnswer": "Yes. This client uses fetch and a readable response body, not EventSource's GET-only interface."
+  },
+  {
+    "number": 68,
+    "question": "What events does the server send?",
+    "answer": "start supplies the conversation ID, delta supplies generated text and done confirms successful completion. error communicates a late failure after streaming begins. The browser must not treat an arbitrary end-of-stream as success.",
+    "followup": "Why send start early?",
+    "followupAnswer": "A stopped stream still knows which conversation to reopen/resync."
+  },
+  {
+    "number": 69,
+    "question": "How is streaming text persisted?",
+    "answer": "The service accumulates sent chunks in a StringBuilder. Finally persists nonempty generated text even on stop/failure. Only complete nonblank assistant replies enqueue raw indexing jobs; user-triggered managed extraction is independent.",
+    "followup": "Can partial text still be recent context?",
+    "followupAnswer": "Yes. It is persisted transcript text; avoiding its raw indexing job does not remove it from history."
+  },
+  {
+    "number": 70,
+    "question": "How does the browser avoid treating a truncated stream as success?",
+    "answer": "The parser dispatches frames and tracks whether a done event appeared. A silent connection drop before done becomes an error. Explicit cancellation is treated as the user's stop action and can resync saved history.",
+    "followup": "Why not trust HTTP 200?",
+    "followupAnswer": "The response may begin successfully and then fail midway; initial status cannot prove completion of a stream."
+  },
+  {
+    "number": 71,
+    "question": "How do UI updates stay attached to the right conversation?",
+    "answer": "A session ID and request snapshot attach streaming updates to the pane that initiated them. Switching chats starts another session. Incoming deltas update the initiating session only if still active. Pending/abort controllers are tracked by session.",
+    "followup": "Is every UI race fully audited?",
+    "followupAnswer": "No. The new memory controls passed build/lint and live API checks; a complete browser/accessibility walkthrough remains unverified."
+  },
+  {
+    "number": 72,
+    "question": "How are assistant messages rendered safely?",
+    "answer": "Messages are rendered through the existing safe React/Markdown handling rather than arbitrary raw HTML insertion. Treat generated content as untrusted. Memory references likewise carry untrusted data, not privileged instructions.",
+    "followup": "Does a prompt warning eliminate injection?",
+    "followupAnswer": "No. Scope/ownership checks are deterministic boundaries; semantic prompt safety still needs adversarial evaluation."
+  },
+  {
+    "number": 73,
+    "question": "Where are the memory settings defined?",
+    "answer": "Nonsecret settings live under Memory, Qdrant and Ollama in appsettings.json; appsettings.Example.json is the committed template, not automatically loaded. The app uses IConfiguration directly, with environment/command-line overrides and startup checks.",
+    "followup": "Do we need many Options classes?",
+    "followupAnswer": "Not here. Direct access follows the project's preference; typed options are another valid approach when they add value."
+  },
+  {
+    "number": 74,
+    "question": "What is validated at startup?",
+    "answer": "Ranges, URL/model presence, separate collection names, recall limits, score threshold and timeout-versus-reservation relationships are validated. Managed collection initialization also checks remote dimension/Cosine compatibility. Runtime generated-vector length is checked.",
+    "followup": "Does validation rebuild collections?",
+    "followupAnswer": "No. A configuration check is not a data migration or embedding-model rebuild."
+  },
+  {
+    "number": 75,
+    "question": "What are the current defaults worth remembering?",
+    "answer": "Remember recent19+current, raw recall3, managed recall3, profile up to5 categories, extraction context20/16000 characters, model vectors768/Cosine. Managed extraction has five claims, timeout120s and reservation180s. These are configured defaults, not production benchmarks.",
+    "followup": "Is 16000 a model token budget?",
+    "followupAnswer": "No. It bounds extraction source characters; main chat still lacks a total token budget."
+  },
+  {
+    "number": 76,
+    "question": "What does Docker Compose manage here?",
+    "answer": "compose.yaml manages only Qdrant with a named volume and localhost ports. SQL runs in the separately existing companion-sql container. Ollama runs on the host. The optional monitoring Compose file runs the Aspire dashboard.",
+    "followup": "Does compose down delete SQL?",
+    "followupAnswer": "This Compose file does not manage that SQL container. Adding -v can delete its Qdrant named volume, so persistence commands still matter."
+  },
+  {
+    "number": 77,
+    "question": "How should secrets and environment overrides work?",
+    "answer": "Keep credentials out of committed JSON. Use local secrets or deployment injection/secret management; double underscores map nested environment keys. appsettings.json is ignored locally, and restart is required for these configuration reads to take effect.",
+    "followup": "Are production secrets solved by a sample file?",
+    "followupAnswer": "No. TLS, access restrictions, rotation, backup and deployment policies are separate responsibilities."
+  },
+  {
+    "number": 78,
+    "question": "What monitoring exists?",
+    "answer": "ASP.NET/HTTP/model traces, structured logs and raw-memory completion/failure/duration/pending metrics exist. New managed completed/attempt-failure counters use only bounded kind labels and a pending gauge. Sensitive model prompt/response telemetry is disabled.",
+    "followup": "Do counters measure memory correctness?",
+    "followupAnswer": "No. A completed extraction can still interpret evidence incorrectly. Quality requires separate evaluation data and checks."
+  },
+  {
+    "number": 79,
+    "question": "When does the success counter increase?",
+    "answer": "A success counter increases after the relevant SQL completion/transaction commits. An external write alone is not proof that the durable job completed. Managed counters distinguish extraction and projection by the kind label.",
+    "followup": "Why not increment before SaveChanges?",
+    "followupAnswer": "A later rollback would turn the counter into a false claim of completed durable work."
+  },
+  {
+    "number": 80,
+    "question": "What does the duration histogram measure?",
+    "answer": "The existing raw duration histogram measures processing attempts across the transaction/external indexing/acknowledgement path, as defined in the worker. It is not pure embedding time, and it is not the end-user chat latency. Managed extraction has no dedicated duration histogram yet.",
+    "followup": "What should I compare?",
+    "followupAnswer": "Measure chat, retrieval and extraction separately before attributing a delay to the vector database."
+  },
+  {
+    "number": 81,
+    "question": "How is pending indexing measured?",
+    "answer": "The pending gauge reads SQL unfinished nonterminal jobs, including reserved and future-retry jobs, and records zero when drained. It excludes terminal failed/completed jobs. Managed work has its own gauge. Shared-backlog gauges should not be summed across identical replicas.",
+    "followup": "Why can zero pending coexist with failures?",
+    "followupAnswer": "Failed jobs are terminal, so inspect a failure count/list as well as pending work."
+  },
+  {
+    "number": 82,
+    "question": "What live telemetry did you actually verify?",
+    "answer": "Earlier checks observed local logs/traces and accepted actual OTLP metric exports. The new metrics are registered and emitted by the same meter, with automated worker behaviour checks. No claim is made that every new metric chart was visually validated in Aspire.",
+    "followup": "Why state the limit?",
+    "followupAnswer": "Code registration, emitted measurements and a visible dashboard chart are distinct evidence levels."
+  },
+  {
+    "number": 83,
+    "question": "What did the final verification run?",
+    "answer": "The final backend regression suite passed 80 cases with zero failures/skips, including 18 real SQL Server cases. Frontend build/lint passed. Live local model/SQL/Qdrant checks covered extraction, correction, fresh-chat isolation, long recall and controls. Three inherited dependency warnings remain.",
+    "followup": "Was every UI action browser-tested?",
+    "followupAnswer": "No. The browser host was unavailable during final new-control checks; the modal's build and APIs were verified."
+  },
+  {
+    "number": 84,
+    "question": "How do you test the exact model input?",
+    "answer": "A fake IChatClient captures the exact outgoing ChatMessage array; normal and streaming paths are asserted against the same intended sequence. Synthetic conversations make order/current-once checks deterministic. New tests assert the reference block and opt-out on both paths.",
+    "followup": "Why not assert only the count?",
+    "followupAnswer": "A correct count can still contain the wrong rows or wrong chronological order."
+  },
+  {
+    "number": 85,
+    "question": "Which cases need SQL Server?",
+    "answer": "Real SQL Server is required for uniqueidentifier tie ordering and relational concurrency/race evidence. SQLite is useful for fast deterministic extraction/ownership/revision tests, but does not prove SQL Server locking or GUID behaviour.",
+    "followup": "Do tests touch the app database?",
+    "followupAnswer": "SQL tests generate isolated temporary database names and drop only those databases during cleanup."
+  },
+  {
+    "number": 86,
+    "question": "What does the restart test really simulate?",
+    "answer": "The tests simulate durable attempt states, host stop/start, expiry and competing ownership. They prove specific recovery predicates and transitions. They do not constitute a full forced operating-system process-kill or infrastructure outage campaign.",
+    "followup": "How would you extend it?",
+    "followupAnswer": "Inject termination around external-write/ack boundaries, verify recovery and cleanup, then repeat under load."
+  },
+  {
+    "number": 87,
+    "question": "What live memory evidence can you demonstrate?",
+    "answer": "An isolated live chat extracted user preferences and an interview fact, updated Acme to Friday and added Beta Thursday. A fresh streaming chat used Hinglish without recalling those events. After 30 neutral filler rows, normal chat correctly recalled both dates beyond the recent window.",
+    "followup": "Were all filler rows real LLM turns?",
+    "followupAnswer": "No. They were synthetic SQL inserts to move the evidence outside recent context; the final chat and extraction operations used real dependencies."
+  },
+  {
+    "number": 88,
+    "question": "How do you test custom metrics?",
+    "answer": "A MeterListener observes actual raw pending measurements in regression tests. It verifies reserved/retry inclusion and terminal exclusion. Managed metrics use the same registered meter, while broader quality and dashboard verification remain separate.",
+    "followup": "Would user IDs be useful metric labels?",
+    "followupAnswer": "They create high cardinality and privacy risks. Use bounded labels such as kind, not private text or identifiers."
+  },
+  {
+    "number": 89,
+    "question": "A user says the companion forgot something. What do you inspect?",
+    "answer": "Check whether the source turn committed, extraction completed/failed, the note scope/category/key, source consent, current SQL version and vector version. Then inspect query score/threshold, current conversation and profile-use flag. A later correction or source deletion may have changed the projection.",
+    "followup": "Should you dump private prompts into logs?",
+    "followupAnswer": "No. Start with safe IDs/status/types and use controlled local synthetic reproduction for content debugging."
+  },
+  {
+    "number": 90,
+    "question": "The worker repeatedly reports the same pending job. Is that always a bug?",
+    "answer": "A pending job can legitimately await retry time or reservation expiry. Repeated immediate processing without updating completion/retry/lease state is a bug. Inspect Attempts, NextAttemptAt, LockedBy, LockedUntil and LastError before deciding.",
+    "followup": "What caused the early repeated-job demo?",
+    "followupAnswer": "A prototype only selected/logged work without completing its lifecycle; the durable processing/claim path now advances state."
+  },
+  {
+    "number": 91,
+    "question": "Qdrant is down. What should continue working?",
+    "answer": "SQL history and recent context should remain available; enabled profile comes from SQL. Semantic recall degrades. Durable projection/cleanup retries later. Background extraction candidate search can fall back to bounded SQL notes. The model server is a separate dependency.",
+    "followup": "Does Qdrant failure guarantee no latency effect?",
+    "followupAnswer": "No. Timeout budgets and shared resources still add bounded delay; degraded correctness/latency needs measurement."
+  },
+  {
+    "number": 92,
+    "question": "SQL shows a deleted conversation but Qdrant still has its points.",
+    "answer": "Deletion commits SQL validity and durable cleanup first. Qdrant can temporarily retain old points. Verify the cleanup job is pending/retrying and scoped correctly; SQL revalidation prevents the stale point alone from supplying text.",
+    "followup": "Would manually deleting all collections be a good fix?",
+    "followupAnswer": "No. Target the failed job/scope and preserve unrelated users and compatible retained data."
+  },
+  {
+    "number": 93,
+    "question": "The UI shows partial text after Stop. Why is it not a vector memory?",
+    "answer": "A stopped assistant reply is persisted for the user to read, but does not receive an assistant raw indexing job. Managed extraction uses user evidence only. The partial reply can still appear in recent transcript context.",
+    "followup": "Can it be treated as a proven user fact?",
+    "followupAnswer": "No. Assistant output is not allowed evidence for managed extraction."
+  },
+  {
+    "number": 94,
+    "question": "Pending metrics are zero but failures exist. Is that inconsistent?",
+    "answer": "Pending excludes terminal failures by definition, so zero pending is consistent with failed extraction jobs. Inspect failures separately and provide a controlled replay process when implemented. Projection cleanup normally stays retryable instead of terminal.",
+    "followup": "Is zero pending a health certificate?",
+    "followupAnswer": "No. It says the current nonterminal queue is empty, not that every past operation succeeded or extraction was accurate."
+  },
+  {
+    "number": 95,
+    "question": "A user sees a long delete request. What is the likely design trade-off?",
+    "answer": "A projection/indexing transaction can hold SQL read locks through an external embedding/Qdrant write. Deletion or edit waits to serialize against it, then queues cleanup. This protects ordering but can increase request latency.",
+    "followup": "How could that evolve?",
+    "followupAnswer": "Evaluate shorter transactions plus stronger external ordering/fencing or an orchestrated worker design, with race tests before changing guarantees."
+  },
+  {
+    "number": 96,
+    "question": "What security controls are implemented and missing?",
+    "answer": "Implemented controls include Identity authentication, ownership checks, scoped vector filters, SQL validity/version checks, limited profile categories, source consent and suppressed tombstones. Missing production work includes rate limiting, deployment TLS/secrets hardening, stronger privacy policies and dependency remediation.",
+    "followup": "Is quote validation a privacy guarantee?",
+    "followupAnswer": "No. It proves source membership/exact text, not correct semantic classification or absence of sensitive implications."
+  },
+  {
+    "number": 97,
+    "question": "Does memory prevent hallucinations?",
+    "answer": "No. Retrieval can provide relevant facts but can select poorly, extraction can misinterpret and generation can hallucinate. Current corrections and narrow references help, while source-aware controls and synthetic/live tests expose mistakes. A broad quality benchmark is still needed.",
+    "followup": "What mistake actually appeared live?",
+    "followupAnswer": "The model produced a missing-name placeholder. It was removed; prompt rules and a rejection regression were added."
+  },
+  {
+    "number": 98,
+    "question": "How would you scale the worker?",
+    "answer": "Use measured worker/model concurrency, independent deployment if needed and a shared SQL queue with guarded leases. Preserve current-state projections and version checks. Per-companion state gates can cause retries under concurrent chats, and local model capacity may become the bottleneck.",
+    "followup": "Can I just increase worker count?",
+    "followupAnswer": "That can increase contention and duplicate attempts. Measure queue age, model capacity, lock duration and failure behaviour first."
+  },
+  {
+    "number": 99,
+    "question": "What are the main performance costs still present?",
+    "answer": "Query embedding, LLM extraction, retained raw indexing, external vector writes and SQL locks consume resources. Counts limit rows, not total tokens. Revision/source history can grow; no retention policy is implemented. Shared Ollama model loading can affect chat responsiveness.",
+    "followup": "What would you optimize first?",
+    "followupAnswer": "Measure representative end-to-end and background timings before removing safeguards or adding caching/concurrency."
+  },
+  {
+    "number": 100,
+    "question": "Why stop adding small monitoring features now?",
+    "answer": "The milestone already demonstrates durability, scoped recall, updates, deletion and telemetry. Further metrics are useful only when they answer an operational question. Quality evaluation and a context budget are higher-value next work than adding every possible chart.",
+    "followup": "What remains honest to say?",
+    "followupAnswer": "The core demo is working locally; scale, exhaustive failures and production operations are not certified."
+  },
+  {
+    "number": 101,
+    "question": "What would you show in a five-minute demo?",
+    "answer": "Create a companion; state language/style and two separate facts; show extracted memories and a correction. Start a new chat to demonstrate only the narrow profile crossing. Demonstrate long recall, then edit/Forget with a version conflict and show jobs/telemetry.",
+    "followup": "What should you avoid?",
+    "followupAnswer": "Using private customer data, claiming filler rows were all LLM turns, or presenting a local demo as production throughput evidence."
+  },
+  {
+    "number": 102,
+    "question": "What was your most important learning?",
+    "answer": "The hardest lesson is that retrieval quality and durable consistency are separate problems. Vectors find candidates; SQL owns truth and policy. A worker must manage retries, ownership, revisions and deletion, and the LLM's decisions still require validation and evaluation.",
+    "followup": "What changed your understanding?",
+    "followupAnswer": "A successful vector upsert is not completed business work, and an exact quote is not proof of a correct extracted fact."
+  },
+  {
+    "number": 103,
+    "question": "How should you answer a question whose feature is not implemented?",
+    "answer": "Describe what exists, the tested boundary and the gap plainly. Suggest a concrete next step as future work, not as an implemented feature. Use a problem/behaviour/reason/trade-off/evidence answer structure.",
+    "followup": "What if you do not know a framework detail?",
+    "followupAnswer": "Say what you know, inspect the code/docs and verify. Avoid inventing a guarantee to sound production-ready."
+  },
+  {
+    "number": 104,
+    "question": "Why separate conversation memory from companion profile?",
+    "answer": "Conversation notes preserve events and local goals without leaking them into unrelated chats. The profile stores only a narrow set of user preferences/background for the same companion. A new chat gets recognition without an unsolicited recap.",
+    "followup": "Is the profile global for the user?",
+    "followupAnswer": "No. Another companion has its own profile even for the same account."
+  },
+  {
+    "number": 105,
+    "question": "How can one chat remember unrelated topics?",
+    "answer": "Each topic is a separate memory root with its own key, text, version and evidence. Acme interview, Beta interview and a project decision do not overwrite one giant paragraph. Retrieval selects relevant notes independently.",
+    "followup": "Could the model choose the wrong existing topic?",
+    "followupAnswer": "Yes. Candidate context and ID/category/key validation help, but semantic topic matching still needs evaluation."
+  },
+  {
+    "number": 106,
+    "question": "Who chooses create, update or no-op?",
+    "answer": "The LLM proposes operations using bounded source context and existing candidate notes. The server validates shape, scope, key, allowed profile category, existing ID, trigger evidence and exact user quotes before applying anything.",
+    "followup": "Can the LLM delete arbitrary records?",
+    "followupAnswer": "No. Delete is not an accepted extraction operation; user controls and source lifecycle own deletion."
+  },
+  {
+    "number": 107,
+    "question": "What evidence is stored?",
+    "answer": "Revisions link to source message IDs and conversation IDs. Quotes are validated against those user messages at extraction time; transcript text stays in SQL. Assistant messages may explain references but cannot be evidence.",
+    "followup": "Can provenance prove the conclusion?",
+    "followupAnswer": "No. It identifies supporting sources; the model can still draw an incorrect conclusion from valid quotes."
+  },
+  {
+    "number": 108,
+    "question": "How do pronouns and short replies work?",
+    "answer": "The extractor reads bounded earlier turns up to the trigger, so a new user correction can refer to an earlier named interview. It must cite the new user turn and necessary earlier user messages for the complete note.",
+    "followup": "What if the antecedent is outside that window?",
+    "followupAnswer": "The model should not invent it. Candidate notes help, but unresolved references can still be missed; that is a quality limit."
+  },
+  {
+    "number": 109,
+    "question": "What prevents obsolete extraction from undoing a newer fact?",
+    "answer": "Before applying, SQL checks the companion state version captured before the model call. Each root also keeps a source timestamp and SQL-GUID tie order; a strictly older turn cannot overwrite a newer projection.",
+    "followup": "Does that merge simultaneous corrections perfectly?",
+    "followupAnswer": "No. Conflicts retry using fresh state; final semantic merging remains a model decision and can require user correction."
+  },
+  {
+    "number": 110,
+    "question": "Why keep SQL revisions?",
+    "answer": "They record how a note changed and which sources it depends on. Deleting a source invalidates/scrubs affected revisions, then rolls the current profile back to the newest valid revision or hides it. Manual edits are independent assertions.",
+    "followup": "Are revisions permanent audit records?",
+    "followupAnswer": "Not immutable in a privacy sense: deleted-source text is deliberately scrubbed. Retention and complete metadata erasure remain separate policies."
+  },
+  {
+    "number": 111,
+    "question": "Why put a version in Qdrant payload?",
+    "answer": "A memory ID remains stable while text changes. A vector may temporarily represent version 1 while SQL is at version 2. Retrieval skips that candidate instead of using a mismatched projection. Index jobs always write latest SQL state.",
+    "followup": "Can a new version be temporarily unavailable?",
+    "followupAnswer": "Yes. It becomes searchable after projection catches up; recent history and enabled profile remain available."
+  },
+  {
+    "number": 112,
+    "question": "What happens if the user disables companion profile?",
+    "answer": "The next submitted turn uses no profile and records AllowCompanionMemory=false, blocking profile promotion of that evidence. Conversation notes and transcripts still work. Previously stored profile rows are retained for other enabled chats.",
+    "followup": "Is it an incognito mode?",
+    "followupAnswer": "No. It is a profile-use/promotion control, not a no-storage or no-conversation-memory mode."
+  },
+  {
+    "number": 113,
+    "question": "Why read the profile directly from SQL?",
+    "answer": "It has at most five category rows, so semantic search is unnecessary to decide which basic preferences apply. SQL returns current text immediately after an edit and does not depend on vector projection catching up.",
+    "followup": "Are profile vectors still stored?",
+    "followupAnswer": "Yes, for a consistent derived representation, but current chat does not semantically search across conversations for profile facts."
+  },
+  {
+    "number": 114,
+    "question": "What does Forget really do?",
+    "answer": "It blanks current/revision text, sets deletion/suppression flags and queues vector deletion. A tombstone blocks the same exact topic key. Source transcript/raw vectors remain until their chat is deleted.",
+    "followup": "Can the same meaning reappear?",
+    "followupAnswer": "A differently named conversation topic key or raw source recall can reintroduce meaning. The UI explains this limit; semantic forgetting is not guaranteed."
+  },
+  {
+    "number": 115,
+    "question": "Can a manually edited profile survive source-chat deletion?",
+    "answer": "Yes. An explicit user correction is a separate assertion with no inherited source links. Later extracted revisions can still depend on new sources. Source deletion can roll back to that manual assertion.",
+    "followup": "Why distinguish manual and extracted?",
+    "followupAnswer": "The user is directly authoring the saved statement, rather than the system claiming it derives only from a particular transcript."
+  },
+  {
+    "number": 116,
+    "question": "Why retain old raw indexing?",
+    "answer": "It preserves the working baseline and supports old chats with no structured notes. Raw recall is disabled once active conversation notes exist, avoiding a mixture of updated facts and obsolete source wording. This compatibility choice adds background compute.",
+    "followup": "Could it be removed later?",
+    "followupAnswer": "Yes, after evaluating extraction coverage, deciding migration/backfill and proving an acceptable fallback policy."
+  },
+  {
+    "number": 117,
+    "question": "How is extracted context shown to the model?",
+    "answer": "One optional untrusted reference block after the persona contains companionProfile and thisConversation arrays. Then come selected transcript turns and the current request once. Current corrections take precedence; notes are not privileged instructions.",
+    "followup": "Does this change the persona text?",
+    "followupAnswer": "No. Persona construction stays the existing companion settings; reference data is a separate message."
+  },
+  {
+    "number": 118,
+    "question": "How do extraction jobs differ from projection jobs?",
+    "answer": "Extraction calls an LLM and applies accepted note changes. Projection reads current SQL memory, embeds/upserts it or deletes its point if tombstoned. These jobs have distinct failure policies and the vector step does not re-run extraction.",
+    "followup": "Why separate the commits?",
+    "followupAnswer": "A failed external index write should not discard an accepted durable memory revision or require the LLM to invent the plan again."
+  },
+  {
+    "number": 119,
+    "question": "How do you handle LLM garbage output?",
+    "answer": "JSON schema shape is deserialized strictly; invalid actions, missing fields, excessive operations, bad keys, wrong IDs, bad evidence and unsupported profile categories are rejected. Missing-information placeholders are also rejected. The capped extraction job can retry and become terminal.",
+    "followup": "Can valid JSON still be wrong?",
+    "followupAnswer": "Absolutely. Structure/provenance checks are necessary but insufficient for semantic correctness."
+  },
+  {
+    "number": 120,
+    "question": "What is the cost of preserving all source dependencies?",
+    "answer": "Updates conservatively inherit prior source links, which makes source deletion safe but can invalidate combined later notes and grow revision/source storage. There is no retention/compaction policy yet.",
+    "followup": "Would dropping old links solve it?",
+    "followupAnswer": "It would weaken deletion provenance. Design an explicit compaction/evidence policy before removing dependencies."
+  },
+  {
+    "number": 121,
+    "question": "Does this implement a rolling summary?",
+    "answer": "No. It stores separate concise factual topic notes, potentially synthesized from several cited user turns, plus the narrow companion profile. A chronological batch summary or full rolling narrative is a possible future enhancement.",
+    "followup": "Why start with facts?",
+    "followupAnswer": "They make unrelated topics, corrections, scope and user edits easier to demonstrate and test than one continually rewritten paragraph."
+  },
+  {
+    "number": 122,
+    "question": "What if a conversation has no managed notes?",
+    "answer": "For a full recent window the legacy raw search can recall up to three older authorized source messages. A profile may still be attached separately. A short chat simply uses its recent transcript plus any enabled profile.",
+    "followup": "What if notes exist but Qdrant search fails?",
+    "followupAnswer": "It keeps recent history/profile and does not re-enable raw recall in that request, to avoid obsolete raw facts."
+  },
+  {
+    "number": 123,
+    "question": "What should a production privacy review consider?",
+    "answer": "Profile-category classification, secrets/sensitive facts, explicit approval where appropriate, cross-companion isolation, source deletion, suppression semantics, backups, retention and audit access. Current safeguards reduce risk but are not a formal privacy guarantee.",
+    "followup": "Would a bigger prompt solve it?",
+    "followupAnswer": "No. Deterministic policy, user controls and evaluation are needed alongside model instructions."
+  },
+  {
+    "number": 124,
+    "question": "How do you explain this to a beginner?",
+    "answer": "A transcript is a notebook, a recent window is the open page, topic notes are labelled sticky notes and the profile is a small preference card for one companion. SQL is the official cupboard; Qdrant is the similarity finder.",
+    "followup": "What is the worker?",
+    "followupAnswer": "A helper that reads a durable to-do list later, so the chat request does not have to finish every memory task first."
+  },
+  {
+    "number": 125,
+    "question": "Why can memory lag behind the last response?",
+    "answer": "The source/job commits immediately, but extraction and projection run asynchronously and can retry. A user may start another chat before their profile is ready. The recent conversation still has the submitted turn; cross-chat profile has eventual availability.",
+    "followup": "How does the UI communicate that?",
+    "followupAnswer": "The Memories panel says updates appear shortly and provides Refresh. No guaranteed readiness time is claimed."
+  },
+  {
+    "number": 126,
+    "question": "What new data is created by an update?",
+    "answer": "The current root keeps its ID and advances Version. A new revision and evidence links are inserted; a new projection job is queued. Qdrant later replaces the point with the same ID and new vector/version metadata.",
+    "followup": "Does the old vector stay as a second point?",
+    "followupAnswer": "No, the stable root ID is upserted. Temporary version mismatch is handled by SQL revalidation."
+  },
+  {
+    "number": 127,
+    "question": "What would you test next?",
+    "answer": "A larger quality set covering reference resolution, contradictions, negation, multilingual facts, false profile promotion, duplicate keys and consent changes. Then measure latency/cost under concurrent chats and inject infrastructure failures around writes and acknowledgement.",
+    "followup": "Why not add more features first?",
+    "followupAnswer": "Reliable, explainable retrieval and privacy boundaries matter more than an impressive list of untested features."
+  },
+  {
+    "number": 128,
+    "question": "Give the new design's main trade-off.",
+    "answer": "It gains concise updated facts, topic separation, cross-chat preferences and source-aware controls. It adds an LLM extraction workload, more SQL state, asynchronous lag and semantic errors. Durable jobs and tests handle transport/consistency, not all language understanding.",
+    "followup": "What is the honest final claim?",
+    "followupAnswer": "It is an end-to-end working local portfolio architecture with measured checks and documented limits, not a certified production memory system."
+  }
+]

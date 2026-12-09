@@ -1,110 +1,60 @@
-# Conversation memory: validation and remaining work
+# Memory: implementation, evidence and remaining work
 
-This tracks the current implementation, not a production-readiness certification.
+Current architecture: [two-layer memory](two-layer-memory.md). This is a portfolio milestone,
+not a production-readiness certification. Older validation reports describe their dated snapshot.
 
-## Verified
+## Implemented and checked
 
-- [x] Recent window: newest 19 previous non-system messages, selected in SQL,
-  plus the current turn once and the persona once.
-- [x] Normal/streaming exact-order regression tests and SQL Server GUID-tie regression.
-- [x] Message and indexing job saved through the same EF SaveChanges operation.
-- [x] Complete assistant replies queued; interrupted partial replies saved without assistant jobs.
-- [x] Worker claims jobs conditionally, generates embeddings and upserts by message ID.
-- [x] Caught failures schedule retries; fifth failed attempt enters terminal state.
-- [x] Live Qdrant outage/recovery: chat continues and the same job completes after restart.
-- [x] Real search-service smoke checks: user/conversation/model filtering and ID exclusions.
-- [x] Recall merge/fallback tests for normal and streaming paths, including foreign and recent candidates.
-- [x] Automated history/worker/configuration suite: 48 passed, 0 failed, 0 skipped.
-- [x] Indexing completed/failed-attempt counters, duration histogram and SQL pending
-  gauge. Pending includes reservations/retries, excludes terminal jobs and records
-  zero when drained; actual metric-listener regression coverage is included.
-- [x] Indexing claims enforce the configured attempt cap atomically; exhausted
-  abandoned jobs retire after lock expiry. Ten SQL Server tests cover final-attempt
-  shutdown/restart, expiry recovery, concurrent candidates and stale-owner writes.
-  See [worker reliability evidence](validation/worker-reliability.md).
-- [x] Worker drains due jobs without the idle polling delay between jobs; a two-job
-  regression checks completion before the configured 60-second idle interval.
-- [x] Direct IConfiguration access, startup value validation and non-default
-  recall/retry settings tested. Local API startup/health checked without seeding data.
-- [x] Live long-history recall: normal and streaming routes, actual outgoing model-input
-  inspection, and no-recall negative controls. See [demo evidence](validation/long-history-recall.md).
-- [x] Retained portfolio account: 20 real HTTP chat turns (40 messages), normal and
-  streaming old-memory recall, browser login/history, account isolation and token
-  refresh; all 40 jobs completed and 40 Qdrant points verified. See
-  [retained demo evidence and IDs](validation/portfolio-demo.md).
-- [x] Conversation/companion deletion queues independent cleanup records in the
-  same SQL save as deletion. Worker deletes owner/conversation-filtered Qdrant
-  points, retries failures across restarts and guards completion by ownership.
-- [x] Real SQL Server delete-versus-index tests for conversation and companion
-  deletion; atomic rollback and cleanup ownership tests; live Qdrant scope and
-  old-model cleanup checks. Retained demo remains 40 messages/40 points.
-  See [deletion evidence and design](validation/memory-deletion.md).
+- SQL-bounded recent 19 previous messages + current once; persona once; normal/streaming
+  parity and actual SQL Server GUID-tie ordering. Full history-view behaviour retained.
+- Existing raw indexing/deletion outboxes, guarded leases, retries, pending metrics and
+  recent-window fallback remain; raw recall is bypassed when active conversation notes exist.
+- Background LLM extraction: independent topic notes, exact user-quote provenance, create/
+  update/no-op, limited stable profile categories, consent persisted per source turn.
+- Conversation facts remain current-conversation scoped. The narrow profile can cross chats
+  only for the same user and companion; per-chat profile opt-out controls reading/promotion.
+- SQL current projections, revision history, source links and durable vector projection jobs.
+  Optimistic companion state gate prevents stale extraction overwriting edits/deletion.
+- Latest-state vector writes, SQL-version validation on recall, source deletion invalidation,
+  profile rollback/hiding, durable tombstones and companion-wide cleanup.
+- Memory API and frontend controls: view, refresh, source chat, edit, version conflict and Forget.
+- Direct JSON/IConfiguration settings, startup validation, managed completion/failure/pending metrics.
+- Final regression suite: **81 passed, 0 failed, 0 skipped**, including 18 real SQL Server cases.
+  Frontend production build/lint passed. See [new validation](validation/two-layer-memory.md).
+- Live Ollama/Qdrant/SQL: extracted profile and event notes, independent topics, corrected date,
+  fresh-chat profile without event leakage, 30-message filler/long recall, edit/conflict/Forget.
+- Existing retained portfolio demo preserved: 40 messages and 40 original raw vector points.
 
-The current scope searches within the authenticated user's current conversation.
-Cross-conversation memory is not implemented.
+## Remaining, in sensible priority order
 
-## Remaining, in priority order
+1. Evaluate extraction and retrieval quality on a larger synthetic set. Source quotes and
+   category checks do not prove correct interpretation; especially test false profile promotion,
+   topic deduplication, negation, multilingual corrections and old/new preference merging.
+2. Enforce a total token/size budget across persona, reference block, recent messages and
+   raw fallback. Extraction has separate count/character limits; model input does not yet.
+3. Operational polish: safe failed-job inspection/replay, completed-job/revision retention,
+   permanent/transient error classification, jitter and oldest-backlog-age alerts. Projection
+   cleanup retries indefinitely; watch repeated failures. No restore-suppression UI exists.
+4. Performance and deployment: load/fault injection, transaction duration/deadlocks, crash
+   recovery under ambiguous external writes, model/GPU contention, worker isolation if needed,
+   SQL backup/persistent volume, secrets/TLS/rate limits and dependency vulnerability remediation.
+5. Improve privacy controls if required: sensitive-fact policy, explicit profile approval,
+   semantic suppression instead of exact-key suppression, complete erasure/retention policy.
+   Current Forget retains transcripts; source deletion retains scrubbed tombstone metadata.
 
-1. **Worker hardening still needed:** processing-timeout, forced process-kill and
-   infrastructure fault-injection tests. Attempt caps, a real SQL concurrent-claim
-   race and expired/replaced-owner completion/failure rejection are now covered.
-   Due jobs now drain sequentially without an inter-job sleep. Idle, lost-claim and
-   cycle-error paths retain the polling delay. Load testing/batching remain unvalidated.
-   Extend failure injection to crashes/ambiguous Qdrant write responses during deletion,
-   SQL deadlock/timeout recovery, and cleanup starvation under sustained deletion load.
-2. **Context bounds:** enforce a token/size budget, including long assistant replies.
-   Three recalled messages is a count limit, not a token limit.
-3. **Retry operations:** distinguish permanent/transient failures, add jitter where useful,
-   provide safe inspection/replay of failed jobs, and decide completed-job retention.
-   Cleanup retries indefinitely with a capped delay, so alert on repeatedly failing jobs.
-4. **Model-change rebuild only:** historical pre-feature backfill is not required by the
-   owner. On 2026-12-09 the owner authorized a full application-data reset: accounts,
-   companions, conversations, messages, jobs and Qdrant points were cleared and zero
-   counts verified. SQL schema/seven migrations and both Qdrant collection configurations
-   were retained. A future embedding-model change still requires a compatible new
-   collection/rebuild strategy.
-5. **Collection/index checks:** direct configuration access and startup value validation are
-   implemented. Remote collection-compatibility checks and Qdrant keyword payload
-   indexes for filters remain pending.
-6. **Observability:** indexing and deletion backlog age/count, attempt/failure metrics, indexing/retrieval/chat
-   latency, and alerts without logging private message content.
-7. **Further retrieval tests:** same-owner other-conversation rejection, deleted/stale IDs,
-   newer and tied-boundary candidates, request cancellation and search timeout, short
-   history fast path, and atomic message/job rollback.
-8. **Cleanup/documentation:** unused inline-indexing constructor dependency and its
-   obsolete test fake were removed; the current 48-case suite passes. Continue documentation
-   cleanup and review dependency vulnerability warnings.
+## Deliberately deferred
 
-Performance/load testing, cross-conversation recall, query rewriting and reranking
-are not validated by the existing tests or live smoke demos.
+Rolling summaries, user-wide/cross-companion recall, reranking, query rewriting, hybrid search,
+model-weight training and automatic historical backfill. None is required for the current demo.
+An embedding-model change still needs a compatible new collection and rebuild strategy.
 
-## Deferred memory enhancements
+A subsequent [manual QA pass](validation/manual-memory-qa.md) verified the normal-tab UI,
+real dependency outage/recovery and deletion cleanup. It found and fixed opted-out extraction
+receiving profile candidates; the full post-fix suite has 81 passing cases. Browser loading was
+intermittent and later native automation timed out, so fresh-account UI login, Stop-button
+walkthrough and a complete accessibility audit remain unverified. Earlier PDF/evidence files
+retain their original snapshot counts.
 
-The owner deferred changes to what is stored/retrieved: message-batch summaries,
-selective fact extraction and comparisons with raw-message recall. Relevance tuning,
-hybrid search and cross-conversation recall can be evaluated separately. The current
-implementation continues indexing original messages and recalling within a conversation.
-
-## Next configuration and telemetry work
-
-Implemented non-secret JSON settings, direct IConfiguration access and startup value validation.
-Environment-specific deployment values override defaults; credentials belong in local
-user secrets or the deployment's secret manager/environment injection. Settings are
-read in service constructors and changes require an application restart. Typed-options
-classes were removed in favor of the owner's preferred direct configuration approach.
-
-Centralized settings:
-
-- Qdrant collection and embedding dimension; use the configured embedding model
-  consistently in generation, indexing metadata and search filters.
-- Retrieval result count, maximum allowed count and timeout. Keep the recent-window
-  contract explicit and tested if made configurable.
-- Worker poll interval, reservation duration, processing timeout, maximum attempts,
-  initial retry delay and maximum retry delay. Validate timeout/reservation relationships.
-
-Existing OpenTelemetry captures ASP.NET/HTTP/model activity. Memory-specific measures
-still needed: terminal-failure/retry breakdowns, deletion metrics, retrieval duration/
-outcome/result count, and oldest-job age. Indexing count/duration/pending are now
-implemented. Avoid user/message IDs and
-message text as metric labels. Obsolete ChatServices indexing dependencies were
-removed with matching test updates. Memory-specific metrics remain pending.
+Historical evidence: [long raw recall](validation/long-history-recall.md),
+[portfolio demo](validation/portfolio-demo.md), [raw deletion](validation/memory-deletion.md),
+[raw-worker reliability](validation/worker-reliability.md).
