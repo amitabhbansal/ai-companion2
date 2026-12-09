@@ -208,6 +208,38 @@ public class ManagedMemoryTests
     }
 
     [Fact]
+    public async Task RepeatedFact_AdvancesSourceStampBeforeAnOlderConflictingJob()
+    {
+        await using var f = await Fixture.Create();
+        var day1 = await f.Message("I live in Kolkata.");
+        var day2 = await f.Message("I live in Pune.");
+        var day3 = await f.Message("I live in Kolkata.");
+        var start = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        day1.CreatedAt = start;
+        day2.CreatedAt = start.AddDays(1);
+        day3.CreatedAt = start.AddDays(2);
+        await f.Db.SaveChangesAsync();
+
+        await f.Extract(day1, [f.Op(day1, "home_city", "User lives in Kolkata.")]);
+        var memory = await f.Db.ManagedMemories.AsNoTracking().SingleAsync();
+        // The latest reaffirmation arrives before the intermediate correction.
+        await f.Extract(day3, [f.Op(day3, "home_city", "User lives in Kolkata.", id: memory.Id)]);
+        var reaffirmed = await f.Db.ManagedMemories.AsNoTracking().SingleAsync();
+        Assert.Equal(day3.CreatedAt, reaffirmed.LastSourceAt);
+        Assert.Equal(day3.Id, reaffirmed.LastSourceId);
+        Assert.Equal(memory.Version, reaffirmed.Version);
+        Assert.Single(await f.Db.ManagedMemoryJobs.Where(j => j.Kind == "index").ToListAsync());
+
+        await f.Extract(day2, [f.Op(day2, "home_city", "User lives in Pune.", id: memory.Id)]);
+        var final = await f.Db.ManagedMemories.AsNoTracking().SingleAsync();
+        Assert.Equal("User lives in Kolkata.", final.Text);
+        Assert.Equal(day3.CreatedAt, final.LastSourceAt);
+        Assert.Equal(day3.Id, final.LastSourceId);
+        Assert.All(await f.Db.ManagedMemoryJobs.Where(j => j.Kind == "extract").ToListAsync(),
+            j => Assert.NotNull(j.CompletedAt));
+    }
+
+    [Fact]
     public async Task OlderJobCompletingLater_CannotOverwriteNewerFact()
     {
         await using var f = await Fixture.Create();

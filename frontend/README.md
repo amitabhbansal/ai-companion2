@@ -26,6 +26,7 @@ This separate port and session key keep this app apart from the original fronten
 ```bash
 npm run build
 npm run lint
+npm test
 ```
 
 The API adapter maps string message roles to the original UI's numeric convention.

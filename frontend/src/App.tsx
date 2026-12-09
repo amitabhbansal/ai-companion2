@@ -48,6 +48,7 @@ function App() {
   const openSession = () => {
     sessionRef.current += 1
     setChatSession(sessionRef.current)
+    setLoadingConversation(false)
   }
 
   const signOut = () => {
@@ -124,18 +125,20 @@ function App() {
     if (!token) return
     const companion = companions.find((c) => c.id === item.companionId) ?? null
     openSession()
+    const requestSession = sessionRef.current
     setSelectedCompanion(companion)
     setConversation(null)
     setLoadingConversation(true)
     navigate('chat')
     try {
       const loaded = await api.getConversation(item.id)
+      if (sessionRef.current !== requestSession) return
       setConversation(loaded)
       setUseCompanionMemory(loaded.useCompanionMemory ?? true)
     } catch (caught) {
-      handleError(caught)
+      if (sessionRef.current === requestSession) handleError(caught)
     } finally {
-      setLoadingConversation(false)
+      if (sessionRef.current === requestSession) setLoadingConversation(false)
     }
   }
 

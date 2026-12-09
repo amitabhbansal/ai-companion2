@@ -59,7 +59,6 @@ public class ManagedMemoryProcessor(CompanionDbContext db, IMemoryExtractor extr
                         m.ScopeId == scopeId && m.Key == key, ct);
             if (memory is not null && (memory.IsSuppressed ||
                 IsOlder(trigger.CreatedAt, trigger.Id, memory.LastSourceAt, memory.LastSourceId))) continue;
-            if (memory is not null && !memory.IsDeleted && memory.Text == op.Text.Trim()) continue;
             if (memory is not null && (memory.Key != key || memory.Category != op.Category))
                 throw new InvalidOperationException("Memory update changed its topic/category.");
 
@@ -71,6 +70,17 @@ public class ManagedMemoryProcessor(CompanionDbContext db, IMemoryExtractor extr
                     m => m.ConversationId, c => c.Id, (m, c) => m).ToListAsync(ct);
             if (sourceRows.Count != evidenceIds.Length || sourceRows.Any(m => m.ConversationId != conversation.Id))
                 throw new InvalidOperationException("Invalid memory evidence ownership or consent.");
+
+            if (memory is not null && !memory.IsDeleted && memory.Text == op.Text.Trim())
+            {
+                // A newer reaffirmation still advances the ordering watermark. Otherwise
+                // an intermediate, delayed correction can overwrite the latest fact.
+                // Validate evidence above, but do not re-embed unchanged text.
+                memory.LastSourceAt = trigger.CreatedAt;
+                memory.LastSourceId = trigger.Id;
+                memory.UpdatedAt = DateTime.UtcNow;
+                continue;
+            }
 
             if (memory is null)
             {
