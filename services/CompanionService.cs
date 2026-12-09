@@ -2,9 +2,11 @@ using Microsoft.EntityFrameworkCore;
 public class CompanionService : ICompanionService
 {
     private readonly CompanionDbContext _db;
-    public CompanionService(CompanionDbContext db)
+    private readonly string _collectionName;
+    public CompanionService(CompanionDbContext db, IConfiguration configuration)
     {
         _db = db;
+        _collectionName = configuration["Memory:CollectionName"] ?? "companion_messages_embeddinggemma_v1";
     }
     
     public async Task<CompanionResponse> CreateAsync(
@@ -95,6 +97,8 @@ public class CompanionService : ICompanionService
             .ToListAsync();
 
         // SQL Server cascades each conversation deletion to its messages.
+        foreach (var conversation in conversations)
+            _db.QueueMemoryDeletion(conversation, _collectionName);
         _db.Conversations.RemoveRange(conversations);
         _db.Companions.Remove(companion);
 

@@ -7,6 +7,12 @@ No Aspire AppHost or change to your application architecture is required.
 
 - **Traces:** one incoming HTTP request, its model call, and the outbound Ollama HTTP call. Chat requests carry `conversation.id` and `companion.id` trace tags.
 - **Metrics:** HTTP request duration, AI operation duration, token usage when the provider reports it, and available streaming timing measurements.
+- **Memory metrics:** indexing completions, recorded failed attempts, attempt duration,
+  and `companion.memory.indexing.pending`. Pending is a SQL snapshot of unfinished,
+  non-terminal jobs, including scheduled retries and active reservations. It refreshes
+  at the start of each worker cycle, including idle cycles; a long-running attempt
+  delays the next refresh. SQL count failures do not publish a misleading zero.
+  Every worker observes the shared queue: do not sum pending counts across replicas.
 - **Structured logs:** existing ILogger messages, including streaming errors, with trace IDs connecting them to requests.
 
 Metrics use model/operation dimensions, not user or conversation IDs. Prompt and reply capture is explicitly disabled in the AI telemetry client. Do not put tokens, passwords, or chat content into new log messages.

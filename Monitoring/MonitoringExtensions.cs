@@ -37,7 +37,8 @@ public static class MonitoringExtensions
                 metrics
                     .AddAspNetCoreInstrumentation()
                     .AddHttpClientInstrumentation()
-                    .AddMeter(AiSourceName);
+                    .AddMeter(AiSourceName)
+                    .AddMeter(MemoryMetrics.MeterName);
 
                 if (otlpExporter) metrics.AddOtlpExporter();
                 if (consoleExporter) metrics.AddConsoleExporter();

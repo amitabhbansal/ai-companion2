@@ -3,19 +3,33 @@ using Microsoft.Extensions.AI;
 using Microsoft.EntityFrameworkCore;
 using System.Text;
 using System.Runtime.CompilerServices;
+using System.Data.SqlTypes;
 public class ChatServices : IChatServices
 {
     private readonly IChatClient _chatClient;
+    private readonly IMessageMemorySearchService _memorySearch;
     private readonly CompanionDbContext _db;
     private readonly ChatOptions _chatOptions;
+    private readonly ILogger<ChatServices> _logger;
+    private readonly int _recallLimit;
+    private readonly int _searchTimeoutSeconds;
+    private readonly string _collectionName;
     public ChatServices(
-        IChatClient chatClient,
-        CompanionDbContext db,
-        ChatOptions chatOptions)
+    IChatClient chatClient,
+    CompanionDbContext db,
+    ChatOptions chatOptions,
+    ILogger<ChatServices> logger,
+    IMessageMemorySearchService memorySearch,
+    IConfiguration configuration)
     {
         _chatClient = chatClient;
         _db = db;
         _chatOptions = chatOptions;
+        _logger = logger;
+        _memorySearch = memorySearch;
+        _recallLimit = configuration.GetValue<int>("Memory:Retrieval:MaxResults", 3);
+        _searchTimeoutSeconds = configuration.GetValue<int>("Memory:Retrieval:TimeoutSeconds", 10);
+        _collectionName = configuration["Memory:CollectionName"] ?? "companion_messages_embeddinggemma_v1";
     }
     // Both chat endpoints share ownership checks, user-message saving, and prompt preparation.
     private async Task<(Conversation Conversation, List<ChatMessage> Messages)> PrepareTurnAsync(
@@ -74,6 +88,12 @@ public class ChatServices : IChatServices
 
         // Add explicitly: these messages have IDs already, but they are new database rows.
         _db.ConversationMessages.Add(userMessage);
+        // Create job to index the message in qdrant asynchronously, without blocking the user request.
+        _db.MessageIndexingJobs.Add(new MessageIndexingJob
+        {
+            MessageId = userMessage.Id,
+            Message = userMessage
+        });
         // Record the submitted message even if model generation later fails.
         await _db.SaveChangesAsync(cancellationToken);
 
@@ -90,9 +110,85 @@ public class ChatServices : IChatServices
             .ToListAsync(cancellationToken);
 
         // Present that history to the model in chronological order.
-       recentMessages.Reverse();
+        recentMessages.Reverse();
 
-        var messages = recentMessages
+        // Recent history aur current turn ko semantic search se exclude karo.
+        var excludedIds = recentMessages
+            .Select(m => m.Id)
+            .Append(userMessage.Id)
+            .ToArray();
+
+        IReadOnlyList<Guid> recalledIds = Array.Empty<Guid>();
+
+        // Short conversations ke liye older-memory search skip karo.
+        if (recentMessages.Count == 19)
+        {
+            using var searchTimeout =
+                CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+
+            searchTimeout.CancelAfter(TimeSpan.FromSeconds(_searchTimeoutSeconds));
+
+            try
+            {
+                recalledIds = await _memorySearch.SearchAsync(
+                    query: request.Message,
+                    userId: userId,
+                    conversationId: conversationId,
+                    excludedMessageIds: excludedIds,
+                    limit: _recallLimit,
+                    cancellationToken: searchTimeout.Token);
+            }
+            catch (OperationCanceledException)
+                when (cancellationToken.IsCancellationRequested)
+            {
+                // Actual request cancel hui hai.
+                throw;
+            }
+            catch (Exception ex)
+            {
+                // Search unavailable/slow ho toh existing chat continue kare.
+                _logger.LogWarning(
+                    "Memory search unavailable for conversation {ConversationId}. " +
+                    "Failure type: {FailureType}. Using recent history.",
+                    conversationId,
+                    ex.GetType().Name);
+            }
+        }
+
+        // Qdrant returns candidate IDs. SQL remains authoritative for message data
+        // and ownership before recalled messages enter model input.
+        var recalledMessages = new List<ConversationMessage>();
+
+        if (recalledIds.Count > 0 && recentMessages.Count > 0)
+        {
+            var candidateIds = recalledIds.Distinct().Take(_recallLimit).ToArray();
+            var oldestRecent = recentMessages[0];
+
+            recalledMessages = await _db.ConversationMessages
+                .AsNoTracking()
+                .Where(m =>
+                    candidateIds.Contains(m.Id) &&
+                    m.ConversationId == conversationId &&
+                    !excludedIds.Contains(m.Id) &&
+                    (m.Role == "user" || m.Role == "assistant") &&
+                    m.CreatedAt <= oldestRecent.CreatedAt)
+                .Where(m => _db.Conversations.Any(c =>
+                    c.Id == m.ConversationId && c.UserId == userId))
+                .OrderBy(m => m.CreatedAt)
+                .ThenBy(m => m.Id)
+                .Take(_recallLimit)
+                .ToListAsync(cancellationToken);
+
+            // At tied timestamps use SQL Server's GUID order, not Guid.CompareTo.
+            recalledMessages.RemoveAll(m =>
+                m.CreatedAt == oldestRecent.CreatedAt &&
+                new SqlGuid(m.Id).CompareTo(new SqlGuid(oldestRecent.Id)) >= 0);
+        }
+
+        // Both lists are chronological; every recalled message is older than
+        // the recent window. Current turn and persona are added exactly once below.
+        var messages = recalledMessages
+            .Concat(recentMessages)
             .Select(m => new ChatMessage(new ChatRole(m.Role), m.Content))
             .ToList();
 
@@ -129,7 +225,15 @@ public class ChatServices : IChatServices
 
         // Explicitly mark this message as new so EF inserts it.
         _db.ConversationMessages.Add(assistantMessage);
-
+        // Create job to index the assistant's message in qdrant asynchronously, without blocking the user request.
+        if (!string.IsNullOrWhiteSpace(assistantMessage.Content))
+        {
+            _db.MessageIndexingJobs.Add(new MessageIndexingJob
+            {
+                MessageId = assistantMessage.Id,
+                Message = assistantMessage
+            });
+        }
         await _db.SaveChangesAsync();
         ChatReply reply = new ChatReply
         {
@@ -154,7 +258,7 @@ public class ChatServices : IChatServices
 
         // Collect the same chunks we send, so the saved reply matches the streamed answer.
         var reply = new StringBuilder();
-
+        bool generationCompleted = false;
         try
         {
             await foreach (var update in _chatClient.GetStreamingResponseAsync(
@@ -174,6 +278,7 @@ public class ChatServices : IChatServices
                     Text = text
                 };
             }
+            generationCompleted = true;
         }
         finally
         {
@@ -188,6 +293,15 @@ public class ChatServices : IChatServices
                 };
 
                 _db.ConversationMessages.Add(assistantMessage);
+                if (generationCompleted &&
+                !string.IsNullOrWhiteSpace(assistantMessage.Content))
+                {
+                    _db.MessageIndexingJobs.Add(new MessageIndexingJob
+                    {
+                        MessageId = assistantMessage.Id,
+                        Message = assistantMessage
+                    });
+                }
                 // The request token may be cancelled; saving generated text must still finish.
                 await _db.SaveChangesAsync(CancellationToken.None);
             }
@@ -262,6 +376,7 @@ public class ChatServices : IChatServices
             .SingleOrDefaultAsync(c => c.Id == conversationId && c.UserId == userId)
             ?? throw new KeyNotFoundException("Conversation not found.");
 
+        _db.QueueMemoryDeletion(conversation, _collectionName);
         _db.Conversations.Remove(conversation);
         await _db.SaveChangesAsync();
     }
